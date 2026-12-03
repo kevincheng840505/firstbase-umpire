@@ -45,12 +45,31 @@ scene.fog = new T.Fog(SKY_FOG, 110, 260);
   g.fillStyle = gr; g.fillRect(0, 0, 4, 256);
   const tx = new T.CanvasTexture(c); tx.colorSpace = T.SRGBColorSpace; scene.background = tx;
 }
-scene.add(new T.HemisphereLight(0xe4f0ff, 0x3d5a2c, 1.1));
-const sun = new T.DirectionalLight(0xfff0d8, 2.4);
+scene.add(new T.HemisphereLight(0xe4f0ff, 0x3d5a2c, 0.45));
+{ // image-based light: a sky dome with a sun, a bright horizon and a green-brown ground, prefiltered once
+  const env = new T.Scene();
+  const g = new T.SphereGeometry(50, 48, 24), col = [];
+  const top = new T.Color(0x4f86c4), hor = new T.Color(0xdfe8ee), grd = new T.Color(0x5a6b3c), c = new T.Color();
+  const pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i) / 50;
+    if (y > 0) c.copy(hor).lerp(top, Math.pow(y, 0.6)); else c.copy(hor).lerp(grd, Math.min(1, -y * 4));
+    col.push(c.r, c.g, c.b);
+  }
+  g.setAttribute('color', new T.Float32BufferAttribute(col, 3));
+  env.add(new T.Mesh(g, new T.MeshBasicMaterial({ vertexColors: true, side: T.BackSide })));
+  const sunBall = new T.Mesh(new T.SphereGeometry(4, 16, 8), new T.MeshBasicMaterial({ color: new T.Color(0xfff2dc).multiplyScalar(18) }));
+  sunBall.position.set(20, 45, -25).normalize().multiplyScalar(40); env.add(sunBall);
+  const pm = new T.PMREMGenerator(renderer);
+  scene.environment = pm.fromScene(env, 0.02).texture;
+  scene.environmentIntensity = 0.55;
+  pm.dispose();
+}
+const sun = new T.DirectionalLight(0xfff0d8, 2.6);
 sun.position.copy(B1).add(V(20, 45, -25));
 sun.target.position.copy(B1);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.set(4096, 4096);
 Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 140 });
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.02;
@@ -67,13 +86,25 @@ function fieldTexture() {
   const g = c.getContext('2d');
   g.setTransform(k, 0, 0, k, -X0 * k, -Z0 * k);
   // grass with mowing pattern
-  g.fillStyle = '#3e7a33'; g.fillRect(X0, Z0, W, W);
-  g.save(); g.rotate(Math.PI / 4);
-  for (let i = -30; i < 30; i++) for (let j = -30; j < 30; j++) {
-    if ((i + j) & 1) { g.fillStyle = '#468a3a'; g.fillRect(i * 6, j * 6, 6, 6); }
+  g.fillStyle = '#41762f'; g.fillRect(X0, Z0, W, W);
+  g.save(); g.rotate(Math.PI / 4);   // mowing: soft-edged stripes both ways
+  for (let i = -30; i < 30; i++) {
+    const gr = g.createLinearGradient(i * 6, 0, i * 6 + 6, 0);
+    gr.addColorStop(0, 'rgba(120,170,80,0)'); gr.addColorStop(0.15, 'rgba(120,170,80,0.13)'); gr.addColorStop(0.85, 'rgba(120,170,80,0.13)'); gr.addColorStop(1, 'rgba(120,170,80,0)');
+    if (i & 1) { g.fillStyle = gr; g.fillRect(i * 6, -200, 6, 400); }
+    const gz = g.createLinearGradient(0, i * 6, 0, i * 6 + 6);
+    gz.addColorStop(0, 'rgba(20,50,10,0)'); gz.addColorStop(0.2, 'rgba(20,50,10,0.08)'); gz.addColorStop(0.8, 'rgba(20,50,10,0.08)'); gz.addColorStop(1, 'rgba(20,50,10,0)');
+    if (i & 1) { g.fillStyle = gz; g.fillRect(-200, i * 6, 400, 6); }
   }
   g.restore();
-  const DIRT = '#b5734a';
+  for (let i = 0; i < 900; i++) {   // uneven turf: large soft patches
+    const x = X0 + Math.random() * W, z = Z0 + Math.random() * W, r = rand(1.5, 5);
+    const gr = g.createRadialGradient(x, z, 0, x, z, r);
+    const dark = Math.random() < 0.5;
+    gr.addColorStop(0, dark ? 'rgba(25,45,15,0.12)' : 'rgba(150,170,90,0.08)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(x - r, z - r, 2 * r, 2 * r);
+  }
+  const DIRT = '#a8693f';
   // dirt arc
   g.save();
   g.beginPath(); g.moveTo(0, -1.8); g.lineTo(62, 60.2); g.lineTo(-62, 60.2); g.closePath(); g.clip();
@@ -91,6 +122,23 @@ function fieldTexture() {
   g.fillStyle = DIRT;
   for (const [x, z, r] of [[0, 0, 3.96], [0, 18.4, 2.74], [19.4, 19.4, 2.9], [0, 38.8, 2.9], [-19.4, 19.4, 2.9]]) {
     g.beginPath(); g.arc(x, z, r, 0, Math.PI * 2); g.fill();
+  }
+  // dirt: raked patches, darker worn paths along the baselines and around the bags
+  g.save();
+  g.beginPath(); g.moveTo(0, -1.8); g.lineTo(62, 60.2); g.lineTo(-62, 60.2); g.closePath(); g.clip();
+  for (let i = 0; i < 700; i++) {
+    const x = rand(-30, 30), z = rand(-4, 48), r = rand(0.6, 2.5);
+    const gr = g.createRadialGradient(x, z, 0, x, z, r);
+    gr.addColorStop(0, Math.random() < 0.55 ? 'rgba(90,45,20,0.10)' : 'rgba(225,170,120,0.08)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(x - r, z - r, 2 * r, 2 * r);
+  }
+  g.restore();
+  for (const [ax, az, bx, bz] of [[0, 0, 19.4, 19.4], [19.4, 19.4, 0, 38.8], [0, 38.8, -19.4, 19.4], [-19.4, 19.4, 0, 0]]) {
+    g.strokeStyle = 'rgba(80,40,18,0.10)'; g.lineWidth = 0.9; g.beginPath(); g.moveTo(ax, az); g.lineTo(bx, bz); g.stroke();
+  }
+  for (const [x, z] of [[19.4, 19.4], [0, 38.8], [-19.4, 19.4], [0, 0], [0, 18.4]]) {
+    const gr = g.createRadialGradient(x, z, 0, x, z, 2.2); gr.addColorStop(0, 'rgba(70,35,15,0.16)'); gr.addColorStop(1, 'rgba(70,35,15,0)');
+    g.fillStyle = gr; g.fillRect(x - 2.2, z - 2.2, 4.4, 4.4);
   }
   // speckle
   for (let i = 0; i < 60000; i++) {
@@ -111,7 +159,23 @@ function fieldTexture() {
   const tx = new T.CanvasTexture(c);
   tx.colorSpace = T.SRGBColorSpace;
   tx.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  const m = new T.Mesh(new T.PlaneGeometry(W, W), new T.MeshStandardMaterial({ map: tx, roughness: 0.95 }));
+  const fm = new T.MeshStandardMaterial({ map: tx, roughness: 0.95 });
+  // close-up detail: a tiling grain (grass blades / clay grit) multiplied in at ~1.4 m per tile
+  const dc = document.createElement('canvas'); dc.width = dc.height = 512;
+  const dg = dc.getContext('2d'); dg.fillStyle = '#808080'; dg.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 26000; i++) {
+    const x = Math.random() * 512, y = Math.random() * 512, v = Math.floor(rand(70, 190));
+    dg.strokeStyle = `rgba(${v},${v},${v},0.55)`; dg.lineWidth = rand(0.6, 1.4);
+    const a = rand(-0.5, 0.5) + Math.PI / 2, l = rand(1.5, 5);
+    dg.beginPath(); dg.moveTo(x, y); dg.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); dg.stroke();
+  }
+  const det = new T.CanvasTexture(dc); det.wrapS = det.wrapT = T.RepeatWrapping; det.anisotropy = tx.anisotropy;
+  fm.onBeforeCompile = sh => {
+    sh.uniforms.detailMap = { value: det };
+    sh.fragmentShader = sh.fragmentShader.replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\nuniform sampler2D detailMap;')
+      .replace('#include <map_fragment>', '#include <map_fragment>\n  { float d = texture2D(detailMap, vMapUv * 100.0).r; float d2 = texture2D(detailMap, vMapUv * 23.0 + 0.37).r;\n    diffuseColor.rgb *= 0.55 + 0.9 * (0.6 * d + 0.4 * d2); }');
+  };
+  const m = new T.Mesh(new T.PlaneGeometry(W, W), fm);
   m.rotation.x = -Math.PI / 2; m.position.set(X0 + W / 2, 0, Z0 + W / 2);
   m.receiveShadow = true;
   return m;
@@ -154,7 +218,7 @@ const MODELS = window.__MODELS;
 }
 
 /* ---------------- players ---------------- */
-/* ---------------- Blender-modelled players (skinned, MakeHuman CC0 base) ---------------- */
+/* ---------------- players: photo-textured MakeHuman (CC0) athletes, assembled in Blender ---------------- */
 const mat = (c, r = 0.8) => new T.MeshStandardMaterial({ color: c, roughness: r });
 const PART = {}, SKIN = [];
 MODELS.players.updateMatrixWorld(true);
@@ -162,17 +226,77 @@ MODELS.players.traverse(o => { if (o.isSkinnedMesh) SKIN.push(o); else if (o.isM
 const REST = {};
 SKIN[0].skeleton.bones.forEach(b => { REST[b.name] = b.getWorldPosition(new T.Vector3()); });
 const POCKET = MODELS.players.getObjectByName('pocket').position.clone();
-const BONE_PARENT = { pelvis: null, torso: 'pelvis', head: 'torso', num: 'torso',
+const BONE_PARENT = { pelvis: null, torso: 'pelvis', head: 'torso',
   sh_L: 'torso', el_L: 'sh_L', hand_L: 'el_L', sh_R: 'torso', el_R: 'sh_R', hand_R: 'el_R',
   hip_L: 'pelvis', kn_L: 'hip_L', toe_L: 'kn_L', hip_R: 'pelvis', kn_R: 'hip_R', toe_R: 'kn_R' };
 const L1 = REST.hip_L.y - REST.kn_L.y, L2 = REST.kn_L.y, HIP_Y = REST.hip_L.y - REST.pelvis.y;
-const SHARED = { belt: mat(0x1c1c1c, 0.5), hair: mat(0x1a1410, 0.9), eyewhite: mat(0xefeae2, 0.3), iris: mat(0x2a1a10, 0.2),
-  lace: mat(0x3a2412, 0.7), bat: mat(0xd9b77e, 0.45) };
-const SKIN_TONES = [0xc9946c, 0xe0b48e, 0x8d5a3b, 0xb07a52, 0xd8a47f];
+const srcMap = n => { const m = SKIN.find(o => o.name === n) || PART[n]; return m && m.material.map; };
+const SKIN_MAPS = [srcMap('athlete_body'), srcMap('tex_skin_asian'), srcMap('tex_skin_african')];
+const imgData = (tex, w, h) => {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'); g.drawImage(tex.image, 0, 0, w, h); return g.getImageData(0, 0, w, h);
+};
+const FAB = {};
+for (const k of ['jersey', 'pants']) {
+  const lum = srcMap('athlete_' + k), mask = srcMap('tex_' + k + '_mask');
+  FAB[k] = { lum: imgData(lum, 1024, 1024), mask: imgData(mask, 1024, 1024) };
+}
+const rgb = c => [(c >> 16 & 255), (c >> 8 & 255), (c & 255)];
+const fabCache = {};
+function fabric(kind, base, trim, button) {
+  const key = [kind, base, trim, button].join();
+  if (fabCache[key]) return fabCache[key];
+  const { lum, mask } = FAB[kind];
+  const c = document.createElement('canvas'); c.width = c.height = 1024;
+  const g = c.getContext('2d'); const out = g.createImageData(1024, 1024);
+  const B0 = rgb(base), T0 = rgb(trim), U0 = rgb(button);
+  for (let i = 0; i < out.data.length; i += 4) {
+    const L = lum.data[i] / 255, m = mask.data[i] / 255, bt = mask.data[i + 1] / 255;
+    for (let k = 0; k < 3; k++) {
+      let v = B0[k] * (1 - m) + T0[k] * m;
+      v = v * (1 - bt) + U0[k] * bt;
+      out.data[i + k] = v * (bt > 0.5 ? 1 : L);
+    }
+    out.data[i + 3] = 255;
+  }
+  g.putImageData(out, 0, 0);
+  const tx = new T.CanvasTexture(c); tx.colorSpace = T.SRGBColorSpace; tx.flipY = false; tx.anisotropy = 4;
+  return (fabCache[key] = tx);
+}
+const cloth = (map, r = 0.9) => new T.MeshPhysicalMaterial({ map, roughness: r, sheen: 0.6, sheenRoughness: 0.7, sheenColor: 0xffffff });
+const SHARED = {
+  belt: new T.MeshStandardMaterial({ color: 0x151515, roughness: 0.35 }),
+  shoe: new T.MeshStandardMaterial({ map: srcMap('athlete_shoe'), color: 0x3a3a3c, roughness: 0.45 }),
+  eyes: new T.MeshStandardMaterial({ map: srcMap('athlete_eyes'), roughness: 0.08 }),
+  brow: new T.MeshStandardMaterial({ map: srcMap('athlete_brow'), color: 0x2a1f18, roughness: 0.9, transparent: true, alphaTest: 0.05, depthWrite: false }),
+  lash: new T.MeshStandardMaterial({ map: srcMap('athlete_lash'), color: 0x111111, roughness: 0.9, transparent: true, alphaTest: 0.05, depthWrite: false }),
+  lace: mat(0x3a2412, 0.7), bat: new T.MeshStandardMaterial({ color: 0xd2ae74, roughness: 0.35 }),
+  glove: new T.MeshStandardMaterial({ color: 0x7b4a24, roughness: 0.45 }),
+};
+const HAIR = [0x17120e, 0x2a1d14, 0x0c0a09, 0x3b2a1c];
+function decalTex(draw, w, h) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'); draw(g, w, h);
+  const tx = new T.CanvasTexture(c); tx.colorSpace = T.SRGBColorSpace; tx.flipY = false; tx.anisotropy = 4; return tx;
+}
 function makePlayer(o) {
-  const M = { jersey: mat(o.jersey, 0.85), pants: mat(o.pants, 0.85), accent: mat(o.accent, 0.55), skin: mat(o.skin || pick(SKIN_TONES), 0.6),
-    shoe: mat(0x16181c, 0.4), glove: mat(0x7b4a24, 0.55), sock: mat(o.sock || o.accent, 0.8) };
-  M.helmet = new T.MeshStandardMaterial({ color: o.accent, roughness: 0.18, metalness: 0.1 });
+  const skinMap = SKIN_MAPS[o.skin ?? Math.floor(Math.random() * SKIN_MAPS.length)];
+  const M = {
+    athlete_body: new T.MeshPhysicalMaterial({ map: skinMap, roughness: 0.52, sheen: 0.25, sheenRoughness: 0.5, sheenColor: 0xffd0b0 }),
+    athlete_jersey: cloth(fabric('jersey', o.jersey, o.trim ?? o.accent, o.button ?? 0xf4f1ea)),
+    athlete_pants: cloth(fabric('pants', o.pants, o.stripe ?? o.accent, 0)),
+    athlete_hair: new T.MeshStandardMaterial({ map: srcMap('athlete_hair'), color: pick(HAIR), roughness: 0.75, alphaTest: 0.35, side: T.DoubleSide }),
+    athlete_shoe: SHARED.shoe, athlete_eyes: SHARED.eyes, athlete_brow: SHARED.brow, athlete_lash: SHARED.lash, belt: SHARED.belt,
+  };
+  if (o.team) M.decal_chest = new T.MeshStandardMaterial({ roughness: 0.6, transparent: true, alphaTest: 0.2, polygonOffset: true, polygonOffsetFactor: -2,
+    map: decalTex((g, w, h) => { g.fillStyle = o.numColor; g.font = 'italic 900 ' + (h * 0.62) + 'px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.lineWidth = h * 0.06; g.strokeStyle = o.numEdge || '#ffffff'; g.strokeText(o.team, w / 2, h * 0.52); g.fillText(o.team, w / 2, h * 0.52); }, 512, 224) });
+  if (o.number) M.decal_back = new T.MeshStandardMaterial({ roughness: 0.6, transparent: true, alphaTest: 0.2, polygonOffset: true, polygonOffsetFactor: -2,
+    map: decalTex((g, w, h) => { g.fillStyle = o.numColor; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.font = '900 ' + (h * 0.58) + 'px "Arial Black", Impact, sans-serif'; g.lineWidth = h * 0.035; g.strokeStyle = o.numEdge || '#ffffff';
+      g.strokeText(o.number, w / 2, h * 0.6); g.fillText(o.number, w / 2, h * 0.6); }, 256, 256) });
+  const capMat = new T.MeshPhysicalMaterial({ color: o.capColor ?? o.accent, roughness: 0.85, sheen: 0.5, sheenRoughness: 0.6, sheenColor: 0xffffff });
+  const helmetMat = new T.MeshPhysicalMaterial({ color: o.accent, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.08 });
   const root = new T.Group();
   const bone = {};
   for (const [name, parent] of Object.entries(BONE_PARENT)) {
@@ -183,28 +307,21 @@ function makePlayer(o) {
   root.updateMatrixWorld(true);
   const skeleton = new T.Skeleton(SKIN[0].skeleton.bones.map(b => bone[b.name]));
   for (const src of SKIN) {
-    const n = src.material.name;
-    const m = new T.SkinnedMesh(src.geometry, (o.sleeves && n === 'skin') ? M.skin : (M[n] || SHARED[n] || src.material));
-    m.castShadow = true; m.frustumCulled = false;
-    root.add(m); m.bind(skeleton, m.matrixWorld);
+    const m = M[src.name] || M[src.material.name];
+    if (!m) continue;
+    const sm = new T.SkinnedMesh(src.geometry, m);
+    sm.castShadow = !/brow|lash|decal|eyes/.test(src.name); sm.receiveShadow = true; sm.frustumCulled = false;
+    root.add(sm); sm.bind(skeleton, sm.matrixWorld);
   }
-  const part = (parent, name) => {
+  const part = (parent, name, material) => {
     const src = PART[name]; if (!src) return null;
-    const m = new T.Mesh(src.geometry, M[src.material.name] || SHARED[src.material.name] || src.material);
+    const m = new T.Mesh(src.geometry, material || SHARED[src.material.name] || src.material);
     m.position.copy(src.position); m.quaternion.copy(src.quaternion); m.scale.copy(src.scale);
-    m.castShadow = true; parent.add(m); return m;
+    m.castShadow = true; m.receiveShadow = true; parent.add(m); return m;
   };
   const head = bone.head, torso = bone.torso;
-  for (const n of ['eyeL', 'eyeR', 'irisL', 'irisR']) part(head, n);
-  if (o.helmet) { part(head, 'helmet'); part(head, 'earflap'); part(head, 'helmetbrim'); }
-  else if (o.cap) { part(head, 'cap'); part(head, 'brim'); part(head, 'button'); }
-  if (o.number) {
-    const c = document.createElement('canvas'); c.width = 64; c.height = 64; const g = c.getContext('2d');
-    g.fillStyle = o.numColor; g.font = 'bold 44px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(o.number, 32, 34);
-    const tx = new T.CanvasTexture(c); tx.colorSpace = T.SRGBColorSpace;
-    const n = new T.Mesh(new T.PlaneGeometry(0.2, 0.2), new T.MeshBasicMaterial({ map: tx, transparent: true }));
-    n.rotation.y = Math.PI; n.position.z = -0.012; bone.num.add(n);
-  }
+  if (o.helmet) { part(head, 'helmet', helmetMat); part(head, 'earflap', helmetMat); part(head, 'helmetbrim', helmetMat); }
+  else if (o.cap) { part(head, 'cap', capMat); part(head, 'brim', capMat); part(head, 'button', capMat); }
   let glove = null;
   if (o.glove) {
     part(bone.hand_L, 'glove'); part(bone.hand_L, 'gloveLace'); part(bone.hand_L, 'gloveWeb');
@@ -311,16 +428,16 @@ function poseSwing(p, u) { // batter: u<0 load, 0 contact, >0 follow through
 }
 const wpos = o => { o.updateWorldMatrix(true, false); return new T.Vector3().setFromMatrixPosition(o.matrixWorld); };
 
-const HOMETEAM = { jersey: 0xf1ece0, pants: 0xf1ece0, accent: 0xb3262b, sock: 0xb3262b, cap: true, glove: true, numColor: '#b3262b' };
+const HOMETEAM = { jersey: 0xf3f0e8, pants: 0xf3f0e8, accent: 0xa8232a, cap: true, glove: true, team: 'Hawks', numColor: '#a8232a', numEdge: '#13254a' };
 const fig = {
   F1B: makePlayer({ ...HOMETEAM, number: '3' }),
   SS: makePlayer({ ...HOMETEAM, number: '6' }),
   '3B': makePlayer({ ...HOMETEAM, number: '5' }),
   '2B': makePlayer({ ...HOMETEAM, number: '4' }),
   P: makePlayer({ ...HOMETEAM, number: '1' }),
-  C: makePlayer({ ...HOMETEAM, accent: 0x262b33, number: '2' }),
-  U: makePlayer({ jersey: 0x1d2532, pants: 0x5a6068, accent: 0x111111, cap: true, sleeves: true }),
-  R: makePlayer({ jersey: 0xa9adb5, pants: 0xa9adb5, accent: 0x213a78, sock: 0x213a78, helmet: true, bat: true, number: '17', numColor: '#213a78' }),
+  C: makePlayer({ ...HOMETEAM, number: '2', capColor: 0x1b1d22 }),
+  U: makePlayer({ jersey: 0x1b2434, pants: 0x5d636b, accent: 0x1b2434, stripe: 0x5d636b, button: 0x1b2434, capColor: 0x111317, cap: true }),
+  R: makePlayer({ jersey: 0xa7abb2, pants: 0xa7abb2, accent: 0x1d2f63, helmet: true, bat: true, team: 'Mariners', number: '17', numColor: '#1d2f63', numEdge: '#ffffff' }),
   LF: makePlayer({ ...HOMETEAM }), CF: makePlayer({ ...HOMETEAM }), RF: makePlayer({ ...HOMETEAM }),
 };
 const SPOT = { SS: V(9, 0, 32), '3B': V(18, 0, 24.5), '2B': V(-10.5, 0, 35), P: V(0, 0, 18.4) };

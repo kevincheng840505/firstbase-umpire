@@ -5,7 +5,7 @@ Run with Blender (or the `bpy` Python module):
     # or: python tools/blender/build_models.py   (with `pip install bpy`)
 
 Output:
-    assets/models/players.glb   realistic skinned athlete + cap, helmet, mitt, bat, ball (see build_athlete.py)
+    assets/models/players.glb   realistic skinned athlete + cap, helmet, mitt, bat, ball (see build_realistic.py)
     assets/models/stadium.glb   bases, mound, wall, stands, dugouts, poles, lights, net, scoreboard
     assets/blender/*.blend      editable Blender sources
 
@@ -182,7 +182,7 @@ def export(path, blend):
 #  PLAYERS — every part is its own object, origin at the joint it hangs from
 # =====================================================================================
 def build_players_simple():
-    """first-generation stylised players (kept for reference; build_athlete.py replaces them)"""
+    """first-generation stylised players (kept for reference; build_realistic.py replaces them)"""
     reset_scene()
     _mats.clear()
     J = mat('jersey', '#f1ece0'); P = mat('pants', '#f1ece0'); A = mat('accent', '#b3262b', 0.5)
@@ -463,6 +463,6 @@ def build_stadium():
 if __name__ == '__main__':
     import sys
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    import build_athlete  # realistic players (MakeHuman CC0 base mesh) -> assets/models/players.glb
-    build_athlete.build()
+    import build_realistic  # photo-textured players (MakeHuman CC0 assets) -> assets/models/players.glb
+    build_realistic.build()
     build_stadium()
