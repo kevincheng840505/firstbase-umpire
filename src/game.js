@@ -13,6 +13,7 @@ const rand = (a, b) => a + Math.random() * (b - a);
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const heading = d => Math.atan2(d.x, d.z);
 const flat = v => { const r = v.clone(); r.y = 0; return r; };
+const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* ignore */ } } };
 const fmt = n => Math.round(n).toLocaleString('en-US');
 
 /* ---------------- field geometry ---------------- */
@@ -582,7 +583,7 @@ function titleCam(dt) {
 }
 
 /* ---------------- audio ---------------- */
-let actx = null, master = null, noiseBuf = null, soundOn = localStorage.getItem('fbu-sound') !== '0';
+let actx = null, master = null, noiseBuf = null, soundOn = store.get('fbu-sound') !== '0';
 function initAudio() {
   if (actx) { if (actx.state === 'suspended') actx.resume(); return; }
   const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
@@ -747,8 +748,8 @@ function showSummary() {
   stopReplay();
   const ok = results.filter(r => r.correct).length;
   const rts = results.filter(r => !r.timeout).map(r => r.rt);
-  const best = +localStorage.getItem('fbu-best') || 0;
-  const isNew = score > best; if (isNew) localStorage.setItem('fbu-best', String(score));
+  const best = +store.get('fbu-best') || 0;
+  const isNew = score > best; if (isNew) store.set('fbu-best', String(score));
   const ranks = [[15000, '傳奇裁判'], [12000, '職棒一軍裁判'], [9000, '職棒二軍裁判'], [6000, '業餘聯盟裁判'], [3000, '社區球賽裁判'], [0, '見習裁判']];
   $('smRank').textContent = ranks.find(r => score >= r[0])[1];
   $('smScore').textContent = fmt(score);
@@ -864,7 +865,7 @@ $('btnHelpClose').onclick = () => $('help').classList.add('hidden');
 const sndBtn = $('btnSound');
 const paintSound = () => { sndBtn.textContent = soundOn ? '🔊' : '🔇'; };
 sndBtn.onclick = () => {
-  soundOn = !soundOn; localStorage.setItem('fbu-sound', soundOn ? '1' : '0'); paintSound();
+  soundOn = !soundOn; store.set('fbu-sound', soundOn ? '1' : '0'); paintSound();
   initAudio(); if (master) master.gain.value = soundOn ? 1 : 0;
 };
 paintSound();
@@ -881,7 +882,7 @@ window.addEventListener('keydown', e => {
 document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'live') { /* keep timeline honest: restart this play */ nextPlayRetry(); } });
 function nextPlayRetry() { state = 'intro'; introUntil = performance.now() + 900; $('countdown').textContent = `第 ${results.length + 1} 球`; $('countdown').classList.add('show'); }
 
-const best = +localStorage.getItem('fbu-best') || 0;
+const best = +store.get('fbu-best') || 0;
 if (best) $('tBest').textContent = `最佳紀錄 ${fmt(best)} 分`;
 
 // test hook (used by automated checks)
