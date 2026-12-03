@@ -234,7 +234,7 @@ def build():
         hd = bi['hand_' + s]
         side = 1.0 if s == 'l' else -1.0
         for f, amt in (('index', 1.0), ('middle', 1.05), ('ring', 1.1), ('pinky', 1.15), ('thumb', 0.45)):
-            for k, a in ((1, 0.22), (2, 0.5), (3, 0.38)):
+            for k, a in ((1, 0.45), (2, 0.85), (3, 0.6)):
                 i = bi[f'{f}_0{k}_{s}']
                 fd = R[bones[i]['parent']] @ (TL[i] - H[i])
                 fd /= np.linalg.norm(fd)
@@ -279,6 +279,25 @@ def build():
                 G[:, GAME.index(g)] += pt['W'][:, b] * share
         pt['G'] = G / np.maximum(G.sum(1, keepdims=True), 1e-9)
         pt['N'] = vnormals(pt['P'], pt['T'])
+
+    # the trousers and cleats cover the legs completely: drop the skin under them, or it pokes through
+    # the cloth wherever the knee bends (dark patches on the back of the calves)
+    bd = parts['body']
+    leg = bd['G'][:, [GAME.index(g) for g in ('hip_L', 'kn_L', 'hip_R', 'kn_R')]].sum(1) > 0.9
+    keep = ~leg[bd['T']].all(1)
+    Tk = bd['T'][keep]; used = np.unique(Tk)
+    re = -np.ones(len(bd['P']), np.int64); re[used] = np.arange(len(used))
+    for key in ('P', 'uv', 'W', 'G', 'N'):
+        bd[key] = bd[key][used]
+    bd['T'] = re[Tk]
+
+    # these cleats are high-tops whose collar reaches mid-calf and pokes through the trousers when the
+    # knee bends: keep only what shows below the cuff
+    sh_ = parts['shoe']
+    hem = parts['pants']['P'][:, 1].min()
+    keep = ~(sh_['P'][sh_['T']][..., 1] > hem + 0.05).all(1)
+    print('shoe: cuff at %.3f m, top %.3f m, dropping %d of %d faces' % (hem, sh_['P'][:, 1].max(), (~keep).sum(), len(keep)))
+    sh_['T'] = sh_['T'][keep]
 
     # pull the trousers' cuffs into the cleats a touch and lift any vertex below the ground
     for pt in parts.values():

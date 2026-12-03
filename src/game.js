@@ -24,7 +24,7 @@ const FOUL = u2.clone().negate();                 // foul side of the 1B line
 const RUN = uH.clone().negate();                  // runner's direction
 const BAG = B1.clone().addScaledVector(uH, 0.19).addScaledVector(u2, 0.19);
 const BAG_H = 0.06;
-const CONTACT = BAG.clone().addScaledVector(uH, 0.1).addScaledVector(FOUL, 0.07);
+const CONTACT = BAG.clone().addScaledVector(uH, 0.1).addScaledVector(FOUL, 0.13); // runner's toe: foul-side half of the bag
 
 /* ---------------- renderer / scene ---------------- */
 const canvas = $('gl');
@@ -379,11 +379,15 @@ function poseField(p) {
 function poseRun(p, phi, amt = 1) {
   reset(p);
   const s = Math.sin(phi), c = Math.cos(phi);
-  p.hip.R.rotation.x = -0.85 * s * amt; p.hip.L.rotation.x = 0.85 * s * amt;
-  p.kn.R.rotation.x = (0.15 + 1.4 * Math.max(0, c)) * amt; p.kn.L.rotation.x = (0.15 + 1.4 * Math.max(0, -c)) * amt;
-  p.sh.R.rotation.x = 0.85 * s * amt; p.sh.L.rotation.x = -0.85 * s * amt;
-  p.el.R.rotation.x = p.el.L.rotation.x = -1.5 * amt;
-  p.torso.rotation.x = 0.3 * amt; p.head.rotation.x = -0.2 * amt;
+  // sprint mechanics: the thigh drives well forward but only a little behind the hip, the recovering knee
+  // folds tight, the trailing heel kicks up, the arms pump from the shoulder with the elbows near 90 degrees
+  p.hip.R.rotation.x = -(0.5 * s + 0.3) * amt; p.hip.L.rotation.x = (0.5 * s - 0.3) * amt;
+  p.kn.R.rotation.x = (0.3 + 1.25 * Math.max(0, c) + 0.7 * Math.max(0, -s)) * amt;
+  p.kn.L.rotation.x = (0.3 + 1.25 * Math.max(0, -c) + 0.7 * Math.max(0, s)) * amt;
+  p.sh.R.rotation.x = (0.75 * s + 0.1) * amt; p.sh.L.rotation.x = (-0.75 * s + 0.1) * amt;
+  p.sh.R.rotation.z = 0.08 * amt; p.sh.L.rotation.z = -0.08 * amt;
+  p.el.R.rotation.x = -(1.45 - 0.25 * s) * amt; p.el.L.rotation.x = -(1.45 + 0.25 * s) * amt;
+  p.torso.rotation.x = 0.22 * amt; p.torso.rotation.y = -0.12 * s * amt; p.head.rotation.x = -0.15 * amt;
   ground(p);
 }
 function poseStand(p) { reset(p); p.sh.L.rotation.x = p.sh.R.rotation.x = -0.1; ground(p); }
@@ -487,13 +491,16 @@ function makePlay(i, pulledLeft) {
   };
   p.call = pulled ? 'SAFE' : p.delta > 0 ? 'OUT' : 'SAFE';
   p.dirT = flat(th.field.clone().sub(BAG)).normalize();
+  // the first baseman stretches into fair territory, never down the runner's lane
+  while (p.dirT.dot(u2) < 0.68) p.dirT.addScaledVector(u2, 0.05).normalize();
   p.hT = heading(p.dirT);
-  p.anchor0 = BAG.clone().addScaledVector(p.dirT, 0.11);
+  p.anchor0 = BAG.clone().addScaledVector(p.dirT, 0.08).addScaledVector(u2, 0.1);
   p.anchor1 = BAG.clone().addScaledVector(p.dirT, 0.62).addScaledVector(V(-p.dirT.z, 0, p.dirT.x), 0.1);
   p.f1Start = B1.clone().addScaledVector(u2, 4).addScaledVector(uH, -1.5);
-  // runner: where must the root be so that the right toe lands on CONTACT at tR?
-  const R = fig.R; poseRun(R, Math.PI / 2); place(R, V(0, 0, 0), heading(RUN));
-  const toe = wpos(R.tip.R);
+  // runner: where must the root be so that the left toe lands on CONTACT at tR?
+  // he touches the bag with his left foot, so his body stays on the foul side, away from the first baseman
+  const R = fig.R; poseRun(R, 1.5 * Math.PI); place(R, V(0, 0, 0), heading(RUN));
+  const toe = wpos(R.tip.L);
   p.rootTR = CONTACT.clone().sub(flat(toe));
   const P0 = V(-0.95, 0, 0.15);
   p.D = p.rootTR.clone().sub(P0).dot(RUN);
@@ -611,7 +618,7 @@ function update(t) {
     } else {
       if (R.bat) R.bat.visible = false;
       const s = runnerDist(p, t);
-      const phi = Math.PI / 2 + (s - p.D) / 2.1 * Math.PI;
+      const phi = 1.5 * Math.PI + (s - p.D) / 2.1 * Math.PI;
       const amt = t > p.tR + p.rStop ? 0.15 : t > p.tR ? lerp(1, 0.35, (t - p.tR) / p.rStop) : clamp((t - p.tS) / 0.3 + 0.4, 0, 1);
       poseRun(R, phi, amt);
       const h0 = Math.PI / 2, h1 = heading(RUN);
@@ -909,6 +916,7 @@ window.addEventListener('resize', resize);
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - lastFrame) / 1000); lastFrame = now;
+  if (debugT !== null && play) { update(debugT); render(); return; }
   if (state === 'title' || state === 'summary') {
     if (!play) makePlay(0, false);
     simT = play.tStart; update(simT); titleCam(dt);
@@ -946,7 +954,7 @@ function markInset(id, first) {
   const p = play, el = $(id); el.classList.add('hit');
   el.querySelector('em').textContent = first ? '先到！' : `晚 ${Math.round(Math.abs(p.delta) * 1000)} ms`;
 }
-let debugCam = null;
+let debugCam = null, debugT = null;
 function render() {
   if (debugCam) { cam.fov = debugCam[6]; cam.position.set(debugCam[0], debugCam[1], debugCam[2]); cam.lookAt(debugCam[3], debugCam[4], debugCam[5]); cam.updateProjectionMatrix(); }
   renderer.setScissorTest(false);
@@ -1003,7 +1011,7 @@ const best = +store.get('fbu-best') || 0;
 if (best) $('tBest').textContent = `最佳紀錄 ${fmt(best)} 分`;
 
 // test hook (used by automated checks)
-window.__fbu = { debugCam: v => { debugCam = v; }, fig: () => fig, get state() { return state; }, get play() { return play; }, decide, nextPlay, startGame, get results() { return results; } };
+window.__fbu = { debugCam: v => { debugCam = v; }, debugT: v => { debugT = v; }, update: t => update(t), makePlay: (i, pl) => makePlay(i, pl), fig: () => fig, get state() { return state; }, get play() { return play; }, decide, nextPlay, startGame, get results() { return results; } };
 
 resize();
 refreshStats();
