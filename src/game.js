@@ -17,7 +17,7 @@ const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { 
 const fmt = n => Math.round(n).toLocaleString('en-US');
 
 /* ---------------- field geometry ---------------- */
-const HOME = V(0, 0, 0), B1 = V(19.4, 0, 19.4), B2 = V(0, 0, 38.8), B3 = V(-19.4, 0, 19.4), MOUND = V(0, 0, 18.4);
+const HOME = V(0, 0, 0), B1 = V(-19.4, 0, 19.4), B2 = V(0, 0, 38.8), B3 = V(19.4, 0, 19.4), MOUND = V(0, 0, 18.4);
 const uH = HOME.clone().sub(B1).normalize();      // from 1B toward home
 const u2 = B2.clone().sub(B1).normalize();        // from 1B toward 2B
 const FOUL = u2.clone().negate();                 // foul side of the 1B line
@@ -47,7 +47,7 @@ scene.fog = new T.Fog(SKY_FOG, 110, 260);
 }
 scene.add(new T.HemisphereLight(0xe4f0ff, 0x3d5a2c, 1.1));
 const sun = new T.DirectionalLight(0xfff0d8, 2.4);
-sun.position.copy(B1).add(V(-20, 45, -25));
+sun.position.copy(B1).add(V(20, 45, -25));
 sun.target.position.copy(B1);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
@@ -317,7 +317,7 @@ const fig = {
   R: makePlayer({ jersey: 0xa9adb5, pants: 0xa9adb5, accent: 0x213a78, sock: 0x213a78, helmet: true, bat: true, number: '17', numColor: '#213a78' }),
   LF: makePlayer({ ...HOMETEAM }), CF: makePlayer({ ...HOMETEAM }), RF: makePlayer({ ...HOMETEAM }),
 };
-const SPOT = { SS: V(-9, 0, 32), '3B': V(-18, 0, 24.5), '2B': V(10.5, 0, 35), P: V(0, 0, 18.4) };
+const SPOT = { SS: V(9, 0, 32), '3B': V(18, 0, 24.5), '2B': V(-10.5, 0, 35), P: V(0, 0, 18.4) };
 
 /* ball, trail, dust */
 const ballMat = new T.MeshStandardMaterial({ color: 0xffffff, emissive: 0x666666, roughness: 0.4 });
@@ -343,10 +343,10 @@ const dust = [];
 /* ---------------- play model ---------------- */
 let play = null;
 const THROWERS = {
-  SS: { start: SPOT.SS, field: V(-7.8, 0, 30.2), v: [33, 37], label: '游擊手' },
-  '3B': { start: SPOT['3B'], field: V(-16.2, 0, 21.8), v: [34, 38], label: '三壘手' },
-  '2B': { start: SPOT['2B'], field: V(9.2, 0, 31.8), v: [23, 27], label: '二壘手' },
-  P: { start: SPOT.P, field: V(3.2, 0, 7.8), v: [22, 26], label: '投手' },
+  SS: { start: SPOT.SS, field: V(7.8, 0, 30.2), v: [33, 37], label: '游擊手' },
+  '3B': { start: SPOT['3B'], field: V(16.2, 0, 21.8), v: [34, 38], label: '三壘手' },
+  '2B': { start: SPOT['2B'], field: V(-9.2, 0, 31.8), v: [23, 27], label: '二壘手' },
+  P: { start: SPOT.P, field: V(-3.2, 0, 7.8), v: [22, 26], label: '投手' },
 };
 
 function makePlay(i, pulledLeft) {
@@ -372,7 +372,7 @@ function makePlay(i, pulledLeft) {
   const R = fig.R; poseRun(R, Math.PI / 2); place(R, V(0, 0, 0), heading(RUN));
   const toe = wpos(R.tip.R);
   p.rootTR = CONTACT.clone().sub(flat(toe));
-  const P0 = V(0.95, 0, 0.15);
+  const P0 = V(-0.95, 0, 0.15);
   p.D = p.rootTR.clone().sub(P0).dot(RUN);
   p.S = p.rootTR.clone().addScaledVector(RUN, -p.D);
   // timeline (t=0 is the throw release)
@@ -425,8 +425,8 @@ function update(t) {
   const th = p.th;
   // decoration players
   poseCrouch(fig.C); place(fig.C, V(0, 0, -1.0), 0);
-  poseReady(fig.U, 0.7); place(fig.U, V(-0.3, 0, -1.9), 0);
-  for (const [k, pos] of [['LF', V(-27, 0, 68)], ['CF', V(0, 0, 80)], ['RF', V(27, 0, 68)]]) { poseReady(fig[k], 0.6); place(fig[k], pos, Math.PI); }
+  poseReady(fig.U, 0.7); place(fig.U, V(0.3, 0, -1.9), 0);
+  for (const [k, pos] of [['LF', V(27, 0, 68)], ['CF', V(0, 0, 80)], ['RF', V(-27, 0, 68)]]) { poseReady(fig[k], 0.6); place(fig[k], pos, Math.PI); }
   for (const k of ['SS', '3B', '2B', 'P']) {
     const f = fig[k];
     if (k === 'P' && t < p.tHit + 0.1) {
@@ -484,16 +484,16 @@ function update(t) {
     if (t < p.tS) {
       poseSwing(R, t - p.tHit);
       if (R.bat) R.bat.visible = true;
-      place(R, p.S, -Math.PI / 2);
+      place(R, p.S, Math.PI / 2);
     } else {
       if (R.bat) R.bat.visible = false;
       const s = runnerDist(p, t);
       const phi = Math.PI / 2 + (s - p.D) / 2.1 * Math.PI;
       const amt = t > p.tR + p.rStop ? 0.15 : t > p.tR ? lerp(1, 0.35, (t - p.tR) / p.rStop) : clamp((t - p.tS) / 0.3 + 0.4, 0, 1);
       poseRun(R, phi, amt);
-      const h0 = -Math.PI / 2, h1 = heading(RUN);
+      const h0 = Math.PI / 2, h1 = heading(RUN);
       place(R, p.S.clone().addScaledVector(RUN, s), lerp(h0, h1, ease((t - p.tS) / 0.25)));
-      if (t > p.tR + 0.4) R.head.rotation.y = 0.6 * ease((t - p.tR - 0.4) / 0.4); // looks at the umpire
+      if (t > p.tR + 0.4) R.head.rotation.y = -0.6 * ease((t - p.tR - 0.4) / 0.4); // looks at the umpire
     }
   }
   if (!p.ready) return;
@@ -501,10 +501,10 @@ function update(t) {
   let bp = null, flying = false;
   const P = fig.P, TH = fig[p.who], F = fig.F1B;
   if (t < p.tPitch) bp = wpos(P.hand.R);
-  else if (t < p.tHit) bp = p.pitchPt.clone().lerp(V(0.1, 0.85, 0.35), (t - p.tPitch) / (p.tHit - p.tPitch));
+  else if (t < p.tHit) bp = p.pitchPt.clone().lerp(V(-0.1, 0.85, 0.35), (t - p.tPitch) / (p.tHit - p.tPitch));
   else if (t < p.tField) {
     const u = (t - p.tHit) / (p.tField - p.tHit);
-    const a = V(0.2, 0.3, 0.6);
+    const a = V(-0.2, 0.3, 0.6);
     bp = a.clone().lerp(p.fieldPt, u);
     const bunt = p.who === 'P';
     bp.y = lerp(a.y, p.fieldPt.y, u) + Math.abs(Math.sin(u * Math.PI * (bunt ? 2 : 3.5))) * (bunt ? 0.25 : 1.2) * (1 - u);
@@ -562,7 +562,7 @@ function replayCams() {
 let titleAngle = 0;
 function titleCam(dt) {
   titleAngle += dt * 0.07;
-  const c = V(4, 0, 18);
+  const c = V(-4, 0, 18);
   cam.fov = 50;
   cam.position.set(c.x + Math.cos(titleAngle) * 32, 11, c.z + Math.sin(titleAngle) * 32);
   cam.lookAt(c.x, 1, c.z); cam.updateProjectionMatrix();
