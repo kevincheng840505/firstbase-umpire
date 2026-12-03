@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0d1418">
+<title>一壘審挑戰 SAFE or OUT</title>
+<style>
+/*__CSS__*/
+</style>
+</head>
+<body>
+<div id="app">
+  <header class="top">
+    <div class="logo">
+      <svg viewBox="0 0 32 32" class="logo-ball" aria-hidden="true"><circle cx="16" cy="16" r="13" fill="#f4f1e8"/><path d="M8 6c4 5 4 15 0 20M24 6c-4 5-4 15 0 20" stroke="#e0453a" stroke-width="1.8" fill="none" stroke-dasharray="2 2.2"/></svg>
+      <div class="logo-text"><b>SAFE <i>or</i> OUT</b><small>一壘審挑戰</small></div>
+    </div>
+    <div class="top-btns">
+      <button id="btnSound" class="icon-btn" aria-label="音效">🔊</button>
+      <button id="btnHelp" class="icon-btn" aria-label="說明">?</button>
+    </div>
+  </header>
+
+  <section class="stats">
+    <div><label>分數</label><span id="stScore">0</span></div>
+    <div><label>球數</label><span id="stPlay">00<small>/10</small></span></div>
+    <div><label>正確率</label><span id="stAcc">0<small>%</small></span></div>
+  </section>
+
+  <section class="stage" id="stage">
+    <canvas id="gl"></canvas>
+    <div class="inset-label" id="insetA"><i></i><span>手套</span><em></em></div>
+    <div class="inset-label" id="insetB"><i></i><span>跑者的腳</span><em></em></div>
+    <div class="replay-tag" id="replayTag"><b>● 慢動作重播</b><span id="replayDelta"></span></div>
+    <button class="skip-btn" id="btnSkip">跳過 ›</button>
+    <div class="banner" id="banner">
+      <div class="banner-top"><span class="pill" id="bnPill">正確</span><span class="call" id="bnCall">OUT</span><span id="bnDelta">差 59 毫秒</span></div>
+      <div class="banner-main" id="bnMain">毫釐之間！</div>
+      <div class="banner-pts" id="bnPts">+1,021</div>
+    </div>
+    <div class="countdown" id="countdown"></div>
+
+    <div class="overlay" id="title">
+      <div class="title-card">
+        <div class="t-kicker">FIRST BASE UMPIRE CHALLENGE</div>
+        <h1>SAFE <i>or</i> OUT</h1>
+        <p class="t-sub">你就是一壘審。<br>球先進手套，還是腳先踩到壘包？<br>聽聲音、看腳步，10 球定勝負。</p>
+        <button class="big-btn" id="btnStart">開始挑戰</button>
+        <div class="t-best" id="tBest"></div>
+      </div>
+    </div>
+
+    <div class="overlay hidden" id="summary">
+      <div class="title-card">
+        <div class="t-kicker">GAME SET</div>
+        <div class="rank" id="smRank">職棒一軍裁判</div>
+        <div class="sm-score" id="smScore">0</div>
+        <div class="sm-grid" id="smGrid"></div>
+        <div class="sm-stats">
+          <div><label>正確率</label><b id="smAcc">0%</b></div>
+          <div><label>平均反應</label><b id="smRt">0.0 秒</b></div>
+          <div><label>最佳紀錄</label><b id="smBest">0</b></div>
+        </div>
+        <div class="sm-new" id="smNew">新紀錄！</div>
+        <button class="big-btn" id="btnAgain">再挑戰一次</button>
+        <button class="ghost-btn" id="btnShare">分享成績</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="prompt"><span id="prompt">注意一壘</span><span id="timerTxt"></span></div>
+    <div class="timer"><div id="timerBar"></div></div>
+    <div class="calls" id="calls">
+      <button class="call-btn safe" id="btnSafe" disabled>SAFE<small>安全上壘</small></button>
+      <button class="call-btn out" id="btnOut" disabled>OUT<small>出局</small></button>
+    </div>
+    <div class="after hidden" id="after">
+      <div class="official"><label>正式判決</label><b id="offCall">OUT</b><span id="offYou">你判 SAFE</span></div>
+      <div class="after-btns">
+        <button class="ghost-btn" id="btnReplay">↻ 重播</button>
+        <button class="next-btn" id="btnNext">下一球 →</button>
+      </div>
+    </div>
+    <div class="pips" id="pips"></div>
+    <div class="keys">鍵盤：← / A = SAFE　→ / L = OUT　空白鍵 = 下一球</div>
+  </section>
+
+  <div class="modal hidden" id="help">
+    <div class="modal-card">
+      <h2>怎麼玩</h2>
+      <ol>
+        <li>每局 10 球，每一球都是一壘上的「刺殺 vs. 上壘」。</li>
+        <li>畫面停住後，你有 <b>3 秒</b> 下判決：<b class="g">SAFE</b> 或 <b class="r">OUT</b>。</li>
+        <li><b>球比腳先到 → OUT</b>；腳比球先到（或同時）→ SAFE。</li>
+        <li>注意聽：「啪」是球進手套，「咚」是腳踩壘包。</li>
+        <li>小心！一壘手的腳如果在接球前離開壘包，就算球先到也是 SAFE。</li>
+        <li>差距越小、判得越快，分數越高；連續答對有連擊加分。</li>
+      </ol>
+      <button class="big-btn" id="btnHelpClose">知道了</button>
+    </div>
+  </div>
+  <div class="toast" id="toast"></div>
+</div>
+<script>
+/*__THREE__*/
+</script>
+<script>
+/*__GAME__*/
+</script>
+</body>
+</html>
