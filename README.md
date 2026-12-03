@@ -24,11 +24,13 @@ src/game.js         遊戲邏輯（three.js 3D 場景、時間軸、音效、計
 assets/blender/     Blender 原始檔（players.blend、stadium.blend），可直接用 Blender 打開
 assets/models/      匯出的 GLB 模型
 tools/blender/build_models.py   用 Blender Python 程序化建出所有模型並匯出
+tools/blender/build_athlete.py  寫實球員：以 MakeHuman 人體（CC0）為底，套上球衣、腰帶、球褲、長襪、釘鞋、帽子、手套，綁骨架後匯出
+assets/makehuman/   MakeHuman 基礎人體網格與體型參數（CC0，見該資料夾 README）
 vendor/             three.js r170 與 GLTFLoader（MIT）
 tools/build.py      把程式碼和模型打包成單一 index.html
 ```
 
-所有 3D 模型（球員各部位、帽子、頭盔、手套、球棒、球鞋、棒球、壘包、投手丘、全壘打牆、看台、休息區、照明塔、界外標竿、本壘後網、記分板）都由 Blender 建出。
+所有 3D 模型（球員各部位、帽子、頭盔、手套、球棒、球鞋、棒球、壘包、投手丘、全壘打牆、看台、休息區、照明塔、界外標竿、本壘後網、記分板）都由 Blender 建出。球員是有骨架的蒙皮模型，用真實人體比例做成通用球員（不是任何真實球員的肖像）。
 
 重建模型（需要 Blender 4.2 以上，或 `pip install bpy`）：
 
