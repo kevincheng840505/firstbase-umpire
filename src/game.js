@@ -154,67 +154,73 @@ const MODELS = window.__MODELS;
 }
 
 /* ---------------- players ---------------- */
-/* ---------------- Blender-modelled players ---------------- */
+/* ---------------- Blender-modelled players (skinned, MakeHuman CC0 base) ---------------- */
 const mat = (c, r = 0.8) => new T.MeshStandardMaterial({ color: c, roughness: r });
-const L1 = 0.44, L2 = 0.475, HIP_Y = -0.04;
-const PART = {};
-MODELS.players.traverse(o => { if (o.isMesh) PART[o.name] = o; });
-const SHARED = { belt: mat(0x1c1c1c, 0.5), eye: mat(0x141414, 0.3), lace: mat(0x3a2412, 0.7), bat: mat(0xd9b77e, 0.45) };
+const PART = {}, SKIN = [];
+MODELS.players.updateMatrixWorld(true);
+MODELS.players.traverse(o => { if (o.isSkinnedMesh) SKIN.push(o); else if (o.isMesh) PART[o.name] = o; });
+const REST = {};
+SKIN[0].skeleton.bones.forEach(b => { REST[b.name] = b.getWorldPosition(new T.Vector3()); });
+const POCKET = MODELS.players.getObjectByName('pocket').position.clone();
+const BONE_PARENT = { pelvis: null, torso: 'pelvis', head: 'torso', num: 'torso',
+  sh_L: 'torso', el_L: 'sh_L', hand_L: 'el_L', sh_R: 'torso', el_R: 'sh_R', hand_R: 'el_R',
+  hip_L: 'pelvis', kn_L: 'hip_L', toe_L: 'kn_L', hip_R: 'pelvis', kn_R: 'hip_R', toe_R: 'kn_R' };
+const L1 = REST.hip_L.y - REST.kn_L.y, L2 = REST.kn_L.y, HIP_Y = REST.hip_L.y - REST.pelvis.y;
+const SHARED = { belt: mat(0x1c1c1c, 0.5), hair: mat(0x1a1410, 0.9), eyewhite: mat(0xefeae2, 0.3), iris: mat(0x2a1a10, 0.2),
+  lace: mat(0x3a2412, 0.7), bat: mat(0xd9b77e, 0.45) };
+const SKIN_TONES = [0xc9946c, 0xe0b48e, 0x8d5a3b, 0xb07a52, 0xd8a47f];
 function makePlayer(o) {
-  const M = { jersey: mat(o.jersey), pants: mat(o.pants), accent: mat(o.accent, 0.55), skin: mat(o.skin || 0xd3a07c, 0.65), shoe: mat(0x16181c, 0.45), glove: mat(0x7b4a24, 0.55), sock: mat(o.sock || o.accent) };
+  const M = { jersey: mat(o.jersey, 0.85), pants: mat(o.pants, 0.85), accent: mat(o.accent, 0.55), skin: mat(o.skin || pick(SKIN_TONES), 0.6),
+    shoe: mat(0x16181c, 0.4), glove: mat(0x7b4a24, 0.55), sock: mat(o.sock || o.accent, 0.8) };
   M.helmet = new T.MeshStandardMaterial({ color: o.accent, roughness: 0.18, metalness: 0.1 });
-  if (o.sleeves) M.skinArm = M.jersey;
   const root = new T.Group();
-  const pelvis = new T.Group(); root.add(pelvis);
-  const part = (parent, name, opts = {}) => {
+  const bone = {};
+  for (const [name, parent] of Object.entries(BONE_PARENT)) {
+    const b = new T.Bone(); b.name = name;
+    b.position.copy(REST[name]).sub(parent ? REST[parent] : V(0, 0, 0));
+    (parent ? bone[parent] : root).add(b); bone[name] = b;
+  }
+  root.updateMatrixWorld(true);
+  const skeleton = new T.Skeleton(SKIN[0].skeleton.bones.map(b => bone[b.name]));
+  for (const src of SKIN) {
+    const n = src.material.name;
+    const m = new T.SkinnedMesh(src.geometry, (o.sleeves && n === 'skin') ? M.skin : (M[n] || SHARED[n] || src.material));
+    m.castShadow = true; m.frustumCulled = false;
+    root.add(m); m.bind(skeleton, m.matrixWorld);
+  }
+  const part = (parent, name) => {
     const src = PART[name]; if (!src) return null;
-    const m = new T.Mesh(src.geometry, opts.mat || M[src.material.name] || SHARED[src.material.name] || src.material);
-    m.castShadow = true; if (opts.mirror) m.scale.x = -1;
-    parent.add(m); return m;
+    const m = new T.Mesh(src.geometry, M[src.material.name] || SHARED[src.material.name] || src.material);
+    m.position.copy(src.position); m.quaternion.copy(src.quaternion); m.scale.copy(src.scale);
+    m.castShadow = true; parent.add(m); return m;
   };
-  part(pelvis, 'pelvis'); part(pelvis, 'belt');
-  const torso = new T.Group(); torso.position.y = 0.1; pelvis.add(torso);
-  part(torso, 'torso'); part(torso, 'placket');
+  const head = bone.head, torso = bone.torso;
+  for (const n of ['eyeL', 'eyeR', 'irisL', 'irisR']) part(head, n);
+  if (o.helmet) { part(head, 'helmet'); part(head, 'earflap'); part(head, 'helmetbrim'); }
+  else if (o.cap) { part(head, 'cap'); part(head, 'brim'); part(head, 'button'); }
   if (o.number) {
     const c = document.createElement('canvas'); c.width = 64; c.height = 64; const g = c.getContext('2d');
     g.fillStyle = o.numColor; g.font = 'bold 44px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(o.number, 32, 34);
     const tx = new T.CanvasTexture(c); tx.colorSpace = T.SRGBColorSpace;
     const n = new T.Mesh(new T.PlaneGeometry(0.2, 0.2), new T.MeshBasicMaterial({ map: tx, transparent: true }));
-    n.position.set(0, 0.33, -0.132); n.rotation.y = Math.PI; torso.add(n);
-  }
-  const head = new T.Group(); head.position.y = 0.62; torso.add(head);
-  for (const n of ['neck', 'head', 'nose', 'earL', 'earR', 'eyeL', 'eyeR']) part(head, n);
-  if (o.helmet) { part(head, 'helmet'); part(head, 'earflap'); part(head, 'helmetbrim'); }
-  else if (o.cap) { part(head, 'cap'); part(head, 'brim'); part(head, 'button'); }
-  const sh = {}, el = {}, hand = {}, hip = {}, kn = {}, tip = {};
-  for (const [k, s] of [['L', 1], ['R', -1]]) {
-    const a = new T.Group(); a.position.set(s * 0.22, 0.5, 0); torso.add(a);
-    part(a, 'sleeve'); part(a, 'upperarm', { mat: M.skinArm });
-    const e = new T.Group(); e.position.y = -0.3; a.add(e);
-    part(e, 'forearm', { mat: M.skinArm });
-    const h = new T.Group(); h.position.y = -0.27; e.add(h);
-    part(h, 'hand'); part(h, 'thumb', { mirror: s < 0 });
-    sh[k] = a; el[k] = e; hand[k] = h;
-    const hp = new T.Group(); hp.position.set(s * 0.1, HIP_Y, 0); pelvis.add(hp);
-    part(hp, 'thigh');
-    const kk = new T.Group(); kk.position.y = -L1; hp.add(kk);
-    part(kk, 'kneecuff'); part(kk, 'shin'); part(kk, 'shoe'); part(kk, 'sole');
-    const tp = new T.Object3D(); tp.position.set(0, -L2, 0.1); kk.add(tp);
-    hip[k] = hp; kn[k] = kk; tip[k] = tp;
+    n.rotation.y = Math.PI; n.position.z = -0.012; bone.num.add(n);
   }
   let glove = null;
   if (o.glove) {
-    part(hand.L, 'glove'); part(hand.L, 'gloveLace'); part(hand.L, 'gloveWeb');
-    glove = new T.Object3D(); glove.position.set(0, -0.11, 0.085); hand.L.add(glove); // ball pocket
+    part(bone.hand_L, 'glove'); part(bone.hand_L, 'gloveLace'); part(bone.hand_L, 'gloveWeb');
+    glove = new T.Object3D(); glove.position.copy(POCKET); bone.hand_L.add(glove); // ball pocket
   }
   let bat = null;
   if (o.bat) {
-    bat = new T.Group(); torso.add(bat); bat.position.set(-0.12, 0.62, -0.12);
+    bat = new T.Group(); torso.add(bat);
+    bat.position.set((REST.sh_R.x - REST.torso.x) * 0.55, REST.sh_R.y - REST.torso.y + 0.12, -0.12);
     part(bat, 'bat');
     bat.rotation.set(-0.5, 0, 0.5);
   }
   scene.add(root);
-  return { root, pelvis, torso, head, sh, el, hand, hip, kn, tip, glove, bat };
+  return { root, pelvis: bone.pelvis, torso, head, glove, bat,
+    sh: { L: bone.sh_L, R: bone.sh_R }, el: { L: bone.el_L, R: bone.el_R }, hand: { L: bone.hand_L, R: bone.hand_R },
+    hip: { L: bone.hip_L, R: bone.hip_R }, kn: { L: bone.kn_L, R: bone.kn_R }, tip: { L: bone.toe_L, R: bone.toe_R } };
 }
 function reset(p) {
   for (const k of ['L', 'R']) {
@@ -823,7 +829,9 @@ function markInset(id, first) {
   const p = play, el = $(id); el.classList.add('hit');
   el.querySelector('em').textContent = first ? '先到！' : `晚 ${Math.round(Math.abs(p.delta) * 1000)} ms`;
 }
+let debugCam = null;
 function render() {
+  if (debugCam) { cam.fov = debugCam[6]; cam.position.set(debugCam[0], debugCam[1], debugCam[2]); cam.lookAt(debugCam[3], debugCam[4], debugCam[5]); cam.updateProjectionMatrix(); }
   renderer.setScissorTest(false);
   renderer.setViewport(0, 0, W, H);
   renderer.render(scene, cam);
@@ -878,7 +886,7 @@ const best = +store.get('fbu-best') || 0;
 if (best) $('tBest').textContent = `最佳紀錄 ${fmt(best)} 分`;
 
 // test hook (used by automated checks)
-window.__fbu = { get state() { return state; }, get play() { return play; }, decide, nextPlay, startGame, get results() { return results; } };
+window.__fbu = { debugCam: v => { debugCam = v; }, fig: () => fig, get state() { return state; }, get play() { return play; }, decide, nextPlay, startGame, get results() { return results; } };
 
 resize();
 refreshStats();
