@@ -600,12 +600,16 @@ function noise(when, dur, type, freq, q, gain) {
   const f = actx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
   const g = actx.createGain(); g.gain.setValueAtTime(gain, when); g.gain.exponentialRampToValueAtTime(0.001, when + dur);
   s.connect(f).connect(g).connect(master); s.start(when, Math.random()); s.stop(when + dur + 0.05);
+  pending.push(s);
 }
 function tone(when, f0, f1, dur, gain, type = 'sine') {
   const o = actx.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0, when); o.frequency.exponentialRampToValueAtTime(f1, when + dur);
   const g = actx.createGain(); g.gain.setValueAtTime(gain, when); g.gain.exponentialRampToValueAtTime(0.001, when + dur);
   o.connect(g).connect(master); o.start(when); o.stop(when + dur + 0.05);
+  pending.push(o);
 }
+let pending = [];
+function cancelScheduled() { for (const n of pending) { try { n.stop(); } catch (e) { /* already stopped */ } } pending = []; }
 const SFX = {
   crack: w => { noise(w, 0.06, 'highpass', 1800, 0.7, 0.9); tone(w, 1900, 900, 0.07, 0.25, 'triangle'); },
   pitchPop: w => { noise(w, 0.04, 'bandpass', 900, 1.2, 0.5); },
@@ -666,6 +670,7 @@ function beginLive() {
   liveStart = performance.now() + 60;
   const p = play;
   if (actx) {
+    cancelScheduled();
     const lead = 0.06 - p.tStart;
     sfx('crack', lead + p.tHit); sfx('pitchPop', lead + p.tField);
     sfx('pop', lead + p.tB); sfx('thud', lead + p.tR);
@@ -880,7 +885,7 @@ window.addEventListener('keydown', e => {
   }
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'live') { /* keep timeline honest: restart this play */ nextPlayRetry(); } });
-function nextPlayRetry() { state = 'intro'; introUntil = performance.now() + 900; $('countdown').textContent = `第 ${results.length + 1} 球`; $('countdown').classList.add('show'); }
+function nextPlayRetry() { cancelScheduled(); state = 'intro'; introUntil = performance.now() + 900; $('countdown').textContent = `第 ${results.length + 1} 球`; $('countdown').classList.add('show'); }
 
 const best = +store.get('fbu-best') || 0;
 if (best) $('tBest').textContent = `最佳紀錄 ${fmt(best)} 分`;
