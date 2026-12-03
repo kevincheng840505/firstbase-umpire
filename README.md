@@ -21,8 +21,20 @@
 src/template.html   版面
 src/style.css       樣式
 src/game.js         遊戲邏輯（three.js 3D 場景、時間軸、音效、計分）
-vendor/             three.js r170（MIT）
-tools/build.py      打包成單一 index.html
+assets/blender/     Blender 原始檔（players.blend、stadium.blend），可直接用 Blender 打開
+assets/models/      匯出的 GLB 模型
+tools/blender/build_models.py   用 Blender Python 程序化建出所有模型並匯出
+vendor/             three.js r170 與 GLTFLoader（MIT）
+tools/build.py      把程式碼和模型打包成單一 index.html
 ```
 
-改完 `src/` 後執行 `python3 tools/build.py` 重新產生 `index.html`。
+所有 3D 模型（球員各部位、帽子、頭盔、手套、球棒、球鞋、棒球、壘包、投手丘、全壘打牆、看台、休息區、照明塔、界外標竿、本壘後網、記分板）都由 Blender 建出。
+
+重建模型（需要 Blender 4.2 以上，或 `pip install bpy`）：
+
+```
+blender -b -P tools/blender/build_models.py
+python3 tools/build.py
+```
+
+只改 `src/` 時，執行 `python3 tools/build.py` 重新產生 `index.html` 即可。

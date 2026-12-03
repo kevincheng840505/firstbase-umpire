@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Bundle src/ + vendor/three into a single self-contained index.html (works offline / from file://)."""
-import pathlib, re
+import base64, pathlib, re
 
 root = pathlib.Path(__file__).resolve().parent.parent
 tpl = (root / 'src/template.html').read_text(encoding='utf-8')
@@ -18,6 +18,30 @@ for item in m.group(1).split(','):
 three = '(function(){' + three[:m.start()] + 'window.THREE={' + ','.join(pairs) + '};})();'
 three = three.replace('</script', '<\\/script')
 
-out = tpl.replace('/*__CSS__*/', css).replace('/*__THREE__*/', three).replace('/*__GAME__*/', game)
+
+
+def es_to_iife(src, ns):
+    """wrap an example ES module: imports from 'three' / BufferGeometryUtils become globals, exports go on window[ns]"""
+    src = re.sub(r"import\s*\{([^}]*)\}\s*from\s*'three';", lambda m: 'const {' + m.group(1) + '} = window.THREE;', src)
+    src = re.sub(r"import\s*\{([^}]*)\}\s*from\s*'[^']*BufferGeometryUtils\.js';", lambda m: 'const {' + m.group(1) + '} = window.__BGU;', src)
+    names = re.findall(r'^export (?:function|class|const) (\w+)', src, flags=re.M)
+    src = re.sub(r'^export (function|class|const) ', r'\1 ', src, flags=re.M)
+    m = re.search(r'^export\s*\{([^}]*)\};?', src, flags=re.M)
+    if m:
+        names += [n.strip() for n in m.group(1).split(',') if n.strip()]
+        src = src[:m.start()] + src[m.end():]
+    return '(function(){' + src + '\nwindow.' + ns + '={' + ','.join(names) + '};})();'
+
+
+bgu = es_to_iife((root / 'vendor/BufferGeometryUtils.js').read_text(encoding='utf-8'), '__BGU')
+gltf = es_to_iife((root / 'vendor/GLTFLoader.js').read_text(encoding='utf-8'), '__GLTF')
+gltf = bgu + '\n' + gltf + '\nwindow.THREE.GLTFLoader = window.__GLTF.GLTFLoader;'
+models = 'window.__GLB={' + ','.join(
+    f'{name}:"' + base64.b64encode((root / f'assets/models/{name}.glb').read_bytes()).decode() + '"'
+    for name in ('players', 'stadium')) + '};'
+
+out = (tpl.replace('/*__CSS__*/', css).replace('/*__THREE__*/', three)
+       .replace('/*__GLTF__*/', gltf.replace('</script', '<\\/script'))
+       .replace('/*__MODELS__*/', models).replace('/*__GAME__*/', game))
 (root / 'index.html').write_text(out, encoding='utf-8')
 print('wrote index.html', len(out) // 1024, 'KB')

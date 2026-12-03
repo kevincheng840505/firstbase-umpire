@@ -1,7 +1,7 @@
 /* SAFE or OUT — 一壘審挑戰
  * An original first-base umpire reaction game. Uses three.js (MIT) via window.THREE.
  */
-(() => {
+window.__startGame = () => {
 'use strict';
 const T = window.THREE;
 const $ = id => document.getElementById(id);
@@ -121,111 +121,96 @@ scene.add(fieldTexture());
   const m = new T.Mesh(new T.CircleGeometry(160, 64), new T.MeshStandardMaterial({ color: 0x3e7a33, roughness: 1 }));
   m.rotation.x = -Math.PI / 2; m.position.set(0, -0.02, 35); scene.add(m);
 }
-{ // mound
-  const m = new T.Mesh(new T.CylinderGeometry(1.2, 2.74, 0.25, 32), new T.MeshStandardMaterial({ color: 0xb5734a, roughness: 1 }));
-  m.position.set(0, 0.0, 18.4); m.receiveShadow = true; scene.add(m);
-  const r = new T.Mesh(new T.BoxGeometry(0.61, 0.03, 0.15), new T.MeshStandardMaterial({ color: 0xffffff }));
-  r.position.set(0, 0.14, 18.4); scene.add(r);
-}
-const baseMat = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 });
-function base(p) {
-  const corner = p.clone();
-  const toC = MOUND.clone().sub(p); toC.y = 0; toC.normalize();
-  const m = new T.Mesh(new T.BoxGeometry(0.38, BAG_H, 0.38), baseMat);
-  m.position.copy(corner).addScaledVector(toC, p === B2 ? 0 : 0.27); m.position.y = BAG_H / 2;
-  m.rotation.y = Math.PI / 4; m.castShadow = true; m.receiveShadow = true; scene.add(m);
-  return m;
-}
-const bag1 = base(B1); bag1.position.set(BAG.x, BAG_H / 2, BAG.z);
-base(B2); base(B3);
-{ // home plate
-  const s = new T.Shape(); s.moveTo(-0.216, 0); s.lineTo(0.216, 0); s.lineTo(0.216, 0.216); s.lineTo(0, 0.432); s.lineTo(-0.216, 0.216); s.closePath();
-  const m = new T.Mesh(new T.ShapeGeometry(s), baseMat); m.rotation.x = Math.PI / 2; m.rotation.z = Math.PI;
-  m.position.set(0, 0.01, 0.432); scene.add(m);
+/* ---------------- Blender-modelled stadium ---------------- */
+const MODELS = window.__MODELS;
+{
+  const st = MODELS.stadium;
+  const crowdTex = (() => {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d');
+    g.fillStyle = '#2b313a'; g.fillRect(0, 0, 512, 256);
+    const pal = ['#e8e4da', '#c8483d', '#2f5ea8', '#f0c34a', '#3b8a55', '#dddddd', '#1d1f24', '#d88c5a', '#8aa3c8'];
+    for (let y = 2; y < 256; y += 9) {
+      g.fillStyle = '#3a414c'; g.fillRect(0, y + 6, 512, 2);
+      for (let x = 0; x < 512; x += 5) if (Math.random() < 0.78) { g.fillStyle = pick(pal); g.fillRect(x + rand(0, 1), y + rand(0, 1.5), 3.4, 5); }
+    }
+    const tx = new T.CanvasTexture(c); tx.colorSpace = T.SRGBColorSpace; tx.wrapS = T.RepeatWrapping; tx.anisotropy = 4;
+    return tx;
+  })();
+  st.traverse(o => {
+    if (!o.isMesh) return;
+    const m = o.material, n = m.name;
+    if (n === 'crowd') { m.map = crowdTex; m.emissiveMap = crowdTex; m.emissive.set(0xffffff); m.emissiveIntensity = 0.55; m.color.set(0xb0b0b0); m.side = T.DoubleSide; m.needsUpdate = true; }
+    if (n === 'net') { m.transparent = true; m.opacity = 0.22; m.depthWrite = false; m.side = T.DoubleSide; }
+    if (n === 'roof' || n === 'facade' || n === 'wall') m.side = T.DoubleSide;
+    const near = ['base', 'dirt', 'rubber', 'track', 'dugout', 'yellow', 'steel', 'bench'].includes(n);
+    o.receiveShadow = near; o.castShadow = near && n !== 'track' && n !== 'dirt';
+  });
+  scene.add(st);
 }
 { // crisp chalk near first base (geometry, for close-ups)
   const lm = new T.MeshBasicMaterial({ color: 0xf2f0e8 });
   const len = 40; const l = new T.Mesh(new T.BoxGeometry(0.08, 0.004, len), lm);
   l.position.copy(B1).addScaledVector(RUN, len / 2 - 14); l.position.y = 0.003; l.rotation.y = heading(RUN); scene.add(l);
 }
-{ // stadium: wall + stands
-  const C = V(0, 0, 36), R = 64;
-  const wall = new T.Mesh(new T.CylinderGeometry(R, R, 3.2, 120, 1, true), new T.MeshStandardMaterial({ color: 0x1f4a37, side: T.BackSide, roughness: 0.9 }));
-  wall.position.copy(C).setY(1.6); scene.add(wall);
-  const cap = new T.Mesh(new T.CylinderGeometry(R - 0.05, R - 0.05, 0.18, 120, 1, true), new T.MeshBasicMaterial({ color: 0xf2c440, side: T.BackSide }));
-  cap.position.copy(C).setY(3.2); scene.add(cap);
-  const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d');
-  g.fillStyle = '#2b313a'; g.fillRect(0, 0, 512, 256);
-  const pal = ['#e8e4da', '#c8483d', '#2f5ea8', '#f0c34a', '#3b8a55', '#ddd', '#1d1f24', '#d88c5a', '#8aa3c8'];
-  for (let y = 4; y < 256; y += 9) {
-    g.fillStyle = '#3a414c'; g.fillRect(0, y + 6, 512, 2);
-    for (let x = 0; x < 512; x += 5) if (Math.random() < 0.78) {
-      g.fillStyle = pick(pal); g.fillRect(x + rand(0, 1), y + rand(0, 1.5), 3.4, 5);
-    }
-  }
-  const tx = new T.CanvasTexture(c); tx.colorSpace = T.SRGBColorSpace; tx.wrapS = T.RepeatWrapping; tx.repeat.set(22, 1);
-  const stands = new T.Mesh(new T.CylinderGeometry(R + 34, R + 1, 28, 120, 1, true), new T.MeshStandardMaterial({ map: tx, side: T.BackSide, roughness: 1 }));
-  stands.position.copy(C).setY(3.2 + 14); scene.add(stands);
-  const roof = new T.Mesh(new T.CylinderGeometry(R + 36, R + 35, 4, 120, 1, true), new T.MeshStandardMaterial({ color: 0x1b2026, side: T.BackSide }));
-  roof.position.copy(C).setY(3.2 + 28 + 2); scene.add(roof);
-}
 
 /* ---------------- players ---------------- */
+/* ---------------- Blender-modelled players ---------------- */
 const mat = (c, r = 0.8) => new T.MeshStandardMaterial({ color: c, roughness: r });
 const L1 = 0.44, L2 = 0.475, HIP_Y = -0.04;
+const PART = {};
+MODELS.players.traverse(o => { if (o.isMesh) PART[o.name] = o; });
+const SHARED = { belt: mat(0x1c1c1c, 0.5), eye: mat(0x141414, 0.3), lace: mat(0x3a2412, 0.7), bat: mat(0xd9b77e, 0.45) };
 function makePlayer(o) {
-  const M = { jersey: mat(o.jersey), pants: mat(o.pants), acc: mat(o.accent, 0.55), skin: mat(o.skin || 0xd3a07c, 0.7), shoe: mat(0x16181c, 0.5), glove: mat(0x7b4a24, 0.6), sock: mat(o.sock || o.accent) };
+  const M = { jersey: mat(o.jersey), pants: mat(o.pants), accent: mat(o.accent, 0.55), skin: mat(o.skin || 0xd3a07c, 0.65), shoe: mat(0x16181c, 0.45), glove: mat(0x7b4a24, 0.55), sock: mat(o.sock || o.accent) };
+  M.helmet = new T.MeshStandardMaterial({ color: o.accent, roughness: 0.18, metalness: 0.1 });
+  if (o.sleeves) M.skinArm = M.jersey;
   const root = new T.Group();
   const pelvis = new T.Group(); root.add(pelvis);
-  const add = (parent, geom, m, x = 0, y = 0, z = 0) => { const me = new T.Mesh(geom, m); me.position.set(x, y, z); me.castShadow = true; parent.add(me); return me; };
-  add(pelvis, new T.BoxGeometry(0.32, 0.2, 0.22), M.pants);
-  add(pelvis, new T.BoxGeometry(0.335, 0.045, 0.235), M.acc, 0, 0.09, 0);
+  const part = (parent, name, opts = {}) => {
+    const src = PART[name]; if (!src) return null;
+    const m = new T.Mesh(src.geometry, opts.mat || M[src.material.name] || SHARED[src.material.name] || src.material);
+    m.castShadow = true; if (opts.mirror) m.scale.x = -1;
+    parent.add(m); return m;
+  };
+  part(pelvis, 'pelvis'); part(pelvis, 'belt');
   const torso = new T.Group(); torso.position.y = 0.1; pelvis.add(torso);
-  add(torso, new T.CapsuleGeometry(0.15, 0.3, 4, 12), M.jersey, 0, 0.3, 0).scale.set(1.3, 1, 0.78);
+  part(torso, 'torso'); part(torso, 'placket');
   if (o.number) {
     const c = document.createElement('canvas'); c.width = 64; c.height = 64; const g = c.getContext('2d');
     g.fillStyle = o.numColor; g.font = 'bold 44px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(o.number, 32, 34);
     const tx = new T.CanvasTexture(c); tx.colorSpace = T.SRGBColorSpace;
-    const n = new T.Mesh(new T.PlaneGeometry(0.22, 0.22), new T.MeshBasicMaterial({ map: tx, transparent: true }));
-    n.position.set(0, 0.36, -0.125); n.rotation.y = Math.PI; torso.add(n);
+    const n = new T.Mesh(new T.PlaneGeometry(0.2, 0.2), new T.MeshBasicMaterial({ map: tx, transparent: true }));
+    n.position.set(0, 0.33, -0.132); n.rotation.y = Math.PI; torso.add(n);
   }
   const head = new T.Group(); head.position.y = 0.62; torso.add(head);
-  add(head, new T.CylinderGeometry(0.05, 0.06, 0.08, 8), M.skin, 0, -0.04, 0);
-  add(head, new T.SphereGeometry(0.11, 16, 12), M.skin, 0, 0.08, 0);
-  if (o.helmet) {
-    add(head, new T.SphereGeometry(0.132, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.56), M.acc, 0, 0.09, -0.005);
-    add(head, new T.BoxGeometry(0.2, 0.015, 0.07), M.acc, 0, 0.1, 0.13);
-    add(head, new T.SphereGeometry(0.065, 8, 8), M.acc, 0.1, 0.06, -0.01);
-  } else if (o.cap) {
-    add(head, new T.SphereGeometry(0.118, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), M.acc, 0, 0.1, 0);
-    add(head, new T.BoxGeometry(0.17, 0.012, 0.11), M.acc, 0, 0.11, 0.13).rotation.x = -0.12;
-  }
+  for (const n of ['neck', 'head', 'nose', 'earL', 'earR', 'eyeL', 'eyeR']) part(head, n);
+  if (o.helmet) { part(head, 'helmet'); part(head, 'earflap'); part(head, 'helmetbrim'); }
+  else if (o.cap) { part(head, 'cap'); part(head, 'brim'); part(head, 'button'); }
   const sh = {}, el = {}, hand = {}, hip = {}, kn = {}, tip = {};
   for (const [k, s] of [['L', 1], ['R', -1]]) {
     const a = new T.Group(); a.position.set(s * 0.22, 0.5, 0); torso.add(a);
-    add(a, new T.CapsuleGeometry(0.056, 0.2, 4, 8), M.jersey, 0, -0.14, 0);
+    part(a, 'sleeve'); part(a, 'upperarm', { mat: M.skinArm });
     const e = new T.Group(); e.position.y = -0.3; a.add(e);
-    add(e, new T.CapsuleGeometry(0.045, 0.18, 4, 8), o.sleeves ? M.jersey : M.skin, 0, -0.13, 0);
+    part(e, 'forearm', { mat: M.skinArm });
     const h = new T.Group(); h.position.y = -0.27; e.add(h);
-    add(h, new T.SphereGeometry(0.05, 8, 8), M.skin);
+    part(h, 'hand'); part(h, 'thumb', { mirror: s < 0 });
     sh[k] = a; el[k] = e; hand[k] = h;
     const hp = new T.Group(); hp.position.set(s * 0.1, HIP_Y, 0); pelvis.add(hp);
-    add(hp, new T.CapsuleGeometry(0.082, 0.3, 4, 8), M.pants, 0, -0.21, 0);
+    part(hp, 'thigh');
     const kk = new T.Group(); kk.position.y = -L1; hp.add(kk);
-    add(kk, new T.CapsuleGeometry(0.062, 0.28, 4, 8), M.sock, 0, -0.2, 0);
-    add(kk, new T.BoxGeometry(0.1, 0.07, 0.27), M.shoe, 0, -0.44, 0.05);
+    part(kk, 'kneecuff'); part(kk, 'shin'); part(kk, 'shoe'); part(kk, 'sole');
     const tp = new T.Object3D(); tp.position.set(0, -L2, 0.1); kk.add(tp);
     hip[k] = hp; kn[k] = kk; tip[k] = tp;
   }
   let glove = null;
   if (o.glove) {
-    glove = add(hand.L, new T.SphereGeometry(0.1, 12, 10), M.glove, 0, -0.06, 0.05);
-    glove.scale.set(0.95, 1.3, 0.55);
+    part(hand.L, 'glove'); part(hand.L, 'gloveLace'); part(hand.L, 'gloveWeb');
+    glove = new T.Object3D(); glove.position.set(0, -0.11, 0.085); hand.L.add(glove); // ball pocket
   }
   let bat = null;
   if (o.bat) {
     bat = new T.Group(); torso.add(bat); bat.position.set(-0.12, 0.62, -0.12);
-    add(bat, new T.CylinderGeometry(0.033, 0.014, 0.86, 10), mat(0xd9b77e, 0.5), 0, 0.43, 0);
+    part(bat, 'bat');
     bat.rotation.set(-0.5, 0, 0.5);
   }
   scene.add(root);
@@ -336,7 +321,8 @@ const SPOT = { SS: V(-9, 0, 32), '3B': V(-18, 0, 24.5), '2B': V(10.5, 0, 35), P:
 
 /* ball, trail, dust */
 const ballMat = new T.MeshStandardMaterial({ color: 0xffffff, emissive: 0x666666, roughness: 0.4 });
-const ball = new T.Mesh(new T.SphereGeometry(0.045, 14, 10), ballMat); ball.castShadow = true; scene.add(ball);
+const ball = new T.Group(); scene.add(ball);
+for (const n of ['ball', 'seam']) { const m = new T.Mesh(PART[n].geometry, n === 'ball' ? ballMat : mat(0xc4232b, 0.6)); m.castShadow = true; ball.add(m); }
 const ghosts = [];
 for (let i = 0; i < 7; i++) {
   const g = new T.Mesh(new T.SphereGeometry(0.04, 8, 6), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35 * (1 - i / 7), depthWrite: false }));
@@ -854,6 +840,7 @@ function render() {
 
 /* ---------------- input ---------------- */
 $('btnStart').onclick = startGame;
+$('btnStart').disabled = false; $('btnStart').textContent = '開始挑戰';
 $('btnAgain').onclick = startGame;
 ui.safe.onclick = () => decide('SAFE');
 ui.out.onclick = () => decide('OUT');
@@ -896,4 +883,4 @@ window.__fbu = { get state() { return state; }, get play() { return play; }, dec
 resize();
 refreshStats();
 requestAnimationFrame(frame);
-})();
+};

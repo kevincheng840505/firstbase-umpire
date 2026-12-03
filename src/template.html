@@ -46,7 +46,7 @@
         <div class="t-kicker">FIRST BASE UMPIRE CHALLENGE</div>
         <h1>SAFE <i>or</i> OUT</h1>
         <p class="t-sub">你就是一壘審。<br>球先進手套，還是腳先踩到壘包？<br>聽聲音、看腳步，10 球定勝負。</p>
-        <button class="big-btn" id="btnStart">開始挑戰</button>
+        <button class="big-btn" id="btnStart" disabled>載入球場模型中…</button>
         <div class="t-best" id="tBest"></div>
       </div>
     </div>
@@ -107,7 +107,24 @@
 /*__THREE__*/
 </script>
 <script>
+/*__GLTF__*/
+</script>
+<script>
+/*__MODELS__*/
+</script>
+<script>
 /*__GAME__*/
+</script>
+<script>
+(function () {
+  var loader = new THREE.GLTFLoader();
+  function buf(b64) { var s = atob(b64), a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a.buffer; }
+  function parse(b64) { return new Promise(function (ok, no) { loader.parse(buf(b64), '', function (g) { ok(g.scene); }, no); }); }
+  Promise.all([parse(window.__GLB.players), parse(window.__GLB.stadium)]).then(function (r) {
+    window.__MODELS = { players: r[0], stadium: r[1] };
+    window.__startGame();
+  }).catch(function (e) { document.getElementById('btnStart').textContent = '模型載入失敗'; console.error(e); });
+})();
 </script>
 </body>
 </html>
