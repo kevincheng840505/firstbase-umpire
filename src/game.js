@@ -24,7 +24,7 @@ const FOUL = u2.clone().negate();                 // foul side of the 1B line
 const RUN = uH.clone().negate();                  // runner's direction
 const BAG = B1.clone().addScaledVector(uH, 0.19).addScaledVector(u2, 0.19);
 const BAG_H = 0.06;
-const CONTACT = BAG.clone().addScaledVector(uH, 0.1).addScaledVector(FOUL, 0.07);
+const CONTACT = BAG.clone().addScaledVector(uH, 0.1).addScaledVector(FOUL, 0.13); // runner's toe: foul-side half of the bag
 
 /* ---------------- renderer / scene ---------------- */
 const canvas = $('gl');
@@ -379,11 +379,15 @@ function poseField(p) {
 function poseRun(p, phi, amt = 1) {
   reset(p);
   const s = Math.sin(phi), c = Math.cos(phi);
-  p.hip.R.rotation.x = -0.85 * s * amt; p.hip.L.rotation.x = 0.85 * s * amt;
-  p.kn.R.rotation.x = (0.15 + 1.4 * Math.max(0, c)) * amt; p.kn.L.rotation.x = (0.15 + 1.4 * Math.max(0, -c)) * amt;
-  p.sh.R.rotation.x = 0.85 * s * amt; p.sh.L.rotation.x = -0.85 * s * amt;
-  p.el.R.rotation.x = p.el.L.rotation.x = -1.5 * amt;
-  p.torso.rotation.x = 0.3 * amt; p.head.rotation.x = -0.2 * amt;
+  // sprint mechanics: the thigh drives well forward but only a little behind the hip, the recovering knee
+  // folds tight, the trailing heel kicks up, the arms pump from the shoulder with the elbows near 90 degrees
+  p.hip.R.rotation.x = -(0.5 * s + 0.3) * amt; p.hip.L.rotation.x = (0.5 * s - 0.3) * amt;
+  p.kn.R.rotation.x = (0.3 + 1.25 * Math.max(0, c) + 0.7 * Math.max(0, -s)) * amt;
+  p.kn.L.rotation.x = (0.3 + 1.25 * Math.max(0, -c) + 0.7 * Math.max(0, s)) * amt;
+  p.sh.R.rotation.x = (0.75 * s + 0.1) * amt; p.sh.L.rotation.x = (-0.75 * s + 0.1) * amt;
+  p.sh.R.rotation.z = 0.08 * amt; p.sh.L.rotation.z = -0.08 * amt;
+  p.el.R.rotation.x = -(1.45 - 0.25 * s) * amt; p.el.L.rotation.x = -(1.45 + 0.25 * s) * amt;
+  p.torso.rotation.x = 0.22 * amt; p.torso.rotation.y = -0.12 * s * amt; p.head.rotation.x = -0.15 * amt;
   ground(p);
 }
 function poseStand(p) { reset(p); p.sh.L.rotation.x = p.sh.R.rotation.x = -0.1; ground(p); }
@@ -414,6 +418,32 @@ function poseStretch(p, s, low) {
   p.head.rotation.x = -0.3 * s;
   p.sh.L.rotation.x = low ? -(0.8 + 0.1 * s) : -(1.2 + 0.35 * s); p.el.L.rotation.x = -0.2;
   p.sh.R.rotation.x = 0.35 * s; p.el.R.rotation.x = -0.6;
+  ground(p);
+}
+// first baseman leaping for a high throw: k < 0 gathers for the jump, k in (0, 1] is airborne, glove overhead
+function poseJump(p, k) {
+  reset(p);
+  if (k < 0) {
+    const a = -k;
+    for (const s of ['L', 'R']) { p.hip[s].rotation.x = -0.55 * a; p.kn[s].rotation.x = 1.0 * a; }
+    p.torso.rotation.x = 0.35 * a; p.head.rotation.x = -0.2 * a;
+    p.sh.L.rotation.x = -0.9 - 0.4 * a; p.el.L.rotation.x = -0.3; p.sh.R.rotation.x = 0.3 * a; p.el.R.rotation.x = -0.4;
+  } else {
+    p.hip.L.rotation.x = -0.35 * k; p.kn.L.rotation.x = 0.75 * k; p.hip.R.rotation.x = 0.05; p.kn.R.rotation.x = 0.35 * k;
+    p.torso.rotation.x = -0.1 * k; p.head.rotation.x = -0.4 * k;
+    p.sh.L.rotation.x = -1.3 - 1.55 * k; p.sh.L.rotation.z = 0.1 + 0.12 * k; p.el.L.rotation.x = -0.15;
+    p.sh.R.rotation.x = -0.8 - 1.1 * k; p.el.R.rotation.x = -0.6;
+  }
+  ground(p);
+}
+// first baseman tagging the runner: u = 0 just caught the ball, 1 = glove swept down onto the runner
+function poseTag(p, u) {
+  reset(p);
+  for (const s of ['L', 'R']) { p.hip[s].rotation.x = -0.3 - 0.4 * u; p.kn[s].rotation.x = 0.4 + 0.55 * u; }
+  p.hip.L.rotation.z = 0.22; p.hip.R.rotation.z = -0.22;
+  p.torso.rotation.x = 0.3 + 0.5 * u; p.head.rotation.x = -0.2 - 0.35 * u;
+  p.sh.L.rotation.x = -(1.35 - 0.3 * u); p.el.L.rotation.x = -0.25;
+  p.sh.R.rotation.x = -(1.1 - 0.25 * u); p.el.R.rotation.x = -0.9;
   ground(p);
 }
 function poseSwing(p, u) { // batter: u<0 load, 0 contact, >0 follow through
@@ -472,64 +502,129 @@ const THROWERS = {
   P: { start: SPOT.P, field: V(-3.2, 0, 7.8), v: [22, 26], label: '投手' },
 };
 
-function makePlay(i, pulledLeft) {
+const JUMP = 0.3, TAG_DT = 0.24;            // jump: catch at the top, foot back on the bag JUMP later; tag: swipe time
+const rot = (v, a) => V(v.x * Math.cos(a) + v.z * Math.sin(a), 0, -v.x * Math.sin(a) + v.z * Math.cos(a));
+function makePlay(i, pulledLeft, force) {
   const diff = i / 9;
   const maxD = lerp(0.2, 0.04, diff), minD = Math.max(0.006, maxD * 0.18);
-  let mag = rand(minD, maxD), sign = Math.random() < 0.5 ? 1 : -1, pulled = false;
-  if (i >= 4 && pulledLeft && Math.random() < 0.25) { pulled = true; sign = 1; mag = rand(0.05, 0.13); }
-  const who = pick(['SS', 'SS', '3B', '2B', 'P']);
+  let mag = rand(minD, maxD), sign = Math.random() < 0.5 ? 1 : -1;
+  // situations: a clean catch, the foot pulled off the bag, a dropped ball, a leap for a high throw, a swipe tag
+  const r = Math.random();
+  let kind = 'normal';
+  if (i >= 4 && pulledLeft && r < 0.2) kind = 'pulled';
+  else if (i >= 4 && r < 0.38) kind = 'tag';
+  else if (i >= 3 && r < 0.53) kind = 'jump';
+  else if (i >= 2 && r < 0.64) kind = 'drop';
+  if (force) kind = force;                     // debug hook
+  const pulled = kind === 'pulled';
+  if (pulled) { sign = 1; mag = rand(0.05, 0.13); }
+  // the pitcher fielding a bunt in front of the umpire is the easy read, so it comes up less often
+  const who = pick(['SS', 'SS', 'SS', '3B', '3B', '2B', '2B', 'P']);
   const th = THROWERS[who];
   const p = {
-    idx: i, who, th, pulled, low: !pulled && Math.random() < 0.3,
+    idx: i, diff, kind, who, th, pulled, low: kind === 'normal' && Math.random() < 0.3,
     delta: sign * mag,
     v: rand(7.6, 8.4), ta: 0.9,
-    throwV: rand(th.v[0], th.v[1]),
+    throwV: rand(th.v[0], th.v[1]) * (kind === 'jump' ? 0.92 : 1),
+    view: clamp((i - 1) / 6, 0, 1),          // 0: the umpire sees the throw coming; 1: square to it, eyes on the bag
   };
-  p.call = pulled ? 'SAFE' : p.delta > 0 ? 'OUT' : 'SAFE';
+  p.call = pulled || kind === 'drop' ? 'SAFE' : p.delta > 0 ? 'OUT' : 'SAFE';
   p.dirT = flat(th.field.clone().sub(BAG)).normalize();
+  // the first baseman stretches into fair territory, never down the runner's lane
+  while (p.dirT.dot(u2) < 0.68) p.dirT.addScaledVector(u2, 0.05).normalize();
   p.hT = heading(p.dirT);
-  p.anchor0 = BAG.clone().addScaledVector(p.dirT, 0.11);
+  p.anchor0 = BAG.clone().addScaledVector(p.dirT, 0.08).addScaledVector(u2, 0.1);
   p.anchor1 = BAG.clone().addScaledVector(p.dirT, 0.62).addScaledVector(V(-p.dirT.z, 0, p.dirT.x), 0.1);
   p.f1Start = B1.clone().addScaledVector(u2, 4).addScaledVector(uH, -1.5);
-  // runner: where must the root be so that the right toe lands on CONTACT at tR?
-  const R = fig.R; poseRun(R, Math.PI / 2); place(R, V(0, 0, 0), heading(RUN));
-  const toe = wpos(R.tip.R);
+  // runner: where must the root be so that the left toe lands on CONTACT at tR?
+  // he touches the bag with his left foot, so his body stays on the foul side, away from the first baseman
+  const R = fig.R; poseRun(R, 1.5 * Math.PI); place(R, V(0, 0, 0), heading(RUN));
+  const toe = wpos(R.tip.L);
   p.rootTR = CONTACT.clone().sub(flat(toe));
   const P0 = V(-0.95, 0, 0.15);
   p.D = p.rootTR.clone().sub(P0).dot(RUN);
   p.S = p.rootTR.clone().addScaledVector(RUN, -p.D);
-  // timeline (t=0 is the throw release)
-  p.tRel = 0;
-  const F = fig.F1B; poseStretch(F, 1, p.low); place(F, V(0, 0, 0), p.hT);
-  const roughGlove = wpos(F.glove);
-  const handApprox = th.field.clone().setY(1.7);
-  p.tB = handApprox.distanceTo(BAG.clone().add(roughGlove).setY(roughGlove.y)) / p.throwV;
-  p.tR = p.tB + p.delta;
-  p.tS = p.tR - (p.D / p.v + p.ta / 2);
-  p.tHit = p.tS - 0.25;
-  p.tPitch = p.tHit - 0.42;
-  p.tField = -0.52;
-  p.tP = p.tB - 0.17;
-  p.tStart = p.tPitch - 1.2;
-  p.tFreeze = Math.max(p.tB, p.tR) + 0.32;
   p.rStop = p.v / 5.5;
-  // first baseman anchored root at s=0
-  poseStretch(F, 0, p.low); place(F, V(0, 0, 0), p.hT);
-  p.f1Ready = p.anchor0.clone().sub(flat(wpos(F.tip.R)));
+  const F = fig.F1B;
+  if (kind === 'tag') {
+    // the throw pulls him up the line; he catches it off the bag and sweeps the glove onto the runner's hip
+    const sTag = p.delta > 0 ? p.D - p.v * p.delta : p.D + Math.min(-p.delta, p.rStop) * (p.v - 2.75 * Math.min(-p.delta, p.rStop));
+    p.contact = p.S.clone().addScaledVector(RUN, sTag).addScaledVector(u2, 0.22);
+    p.hTag = heading(FOUL.clone().addScaledVector(uH, 0.3));
+    poseTag(F, 1); place(F, V(0, 0, 0), p.hTag);
+    p.tagRoot = p.contact.clone().sub(flat(wpos(F.glove)));
+    p.hCatch = heading(flat(th.field.clone().sub(p.tagRoot)));
+    p.f1Ready = p.tagRoot.clone(); p.hReady = p.hCatch;
+  } else {
+    poseStretch(F, 0, p.low); place(F, V(0, 0, 0), p.hT);
+    p.f1Ready = p.anchor0.clone().sub(flat(wpos(F.tip.R))); p.hReady = p.hT;
+  }
+  // timeline (t=0 is the throw release); tK is the moment that decides the play
+  const retime = () => {
+    p.tK = p.tB + (kind === 'tag' ? TAG_DT : kind === 'jump' ? JUMP : 0);
+    p.tR = p.tK + p.delta; p.tP = p.tB - 0.17;
+    p.tFreeze = Math.max(p.tK, p.tR, kind === 'drop' ? p.tB + 0.45 : -9) + 0.32;
+    p.tS = p.tR - (p.D / p.v + p.ta / 2);
+    p.tHit = p.tS - 0.25; p.tPitch = p.tHit - 0.42; p.tStart = p.tPitch - 1.2;
+  };
+  p.tRel = 0; p.tField = -0.52;
+  poseStretch(F, 1, p.low); place(F, V(0, 0, 0), p.hT);
+  const roughGlove = wpos(F.glove);
+  p.tB = th.field.clone().setY(1.7).distanceTo(BAG.clone().add(roughGlove).setY(roughGlove.y)) / p.throwV;
+  retime();
   play = p;
   // derived positions (pose the world at key times)
   p.release = null; p.target = null; p.fieldPt = null; p.pitchPt = null;
   update(p.tPitch); p.pitchPt = wpos(fig.P.hand.R);
   update(p.tField); p.fieldPt = wpos(fig[who].glove);
   update(p.tRel); p.release = wpos(fig[who].hand.R);
+  for (let k = 0; k < 2; k++) {            // the catch pose depends on tB and tB on the catch point: settle it
+    update(p.tB); p.target = wpos(F.glove);
+    p.tB = p.release.distanceTo(p.target) / p.throwV;
+    retime();
+  }
   update(p.tB); p.target = wpos(F.glove);
-  p.tB = p.release.distanceTo(p.target) / p.throwV; // exact flight time
-  p.tR = p.tB + p.delta; p.tP = p.tB - 0.17; p.tFreeze = Math.max(p.tB, p.tR) + 0.32;
-  p.tS = p.tR - (p.D / p.v + p.ta / 2);
-  p.tHit = p.tS - 0.25; p.tPitch = p.tHit - 0.42; p.tStart = p.tPitch - 1.2;
-  update(p.tB); p.target = wpos(F.glove);
+  // where a dropped ball squirts out of the glove
+  p.dropV = flat(p.target.clone().sub(p.release)).normalize().multiplyScalar(2.0).addScaledVector(FOUL, rand(-0.8, 0.8));
+  p.keyPt = kind === 'jump' ? p.anchor0.clone().setY(0.15) : kind === 'tag' ? p.contact.clone().setY(0.7) : p.target.clone();
+  umpireSpots(p);
   p.ready = true;
   return p;
+}
+// first-base umpire: starts in foul ground behind the bag, then on the ground ball runs into the infield to
+// set up for the throw. Easy plays: angled so the throw comes toward him. Hard plays: square to the throw,
+// eyes on the bag, so he never sees the fielder catch or throw; he has to read the glove and hear the pop.
+function umpireSpots(p) {
+  const d = flat(BAG.clone().sub(p.th.field)).normalize();          // the throw's direction
+  const side = c => c.clone().sub(B1).dot(u2);                        // > 0: fair territory, off the runner's lane
+  // hard: square to the throw, about 5.5 m from the bag, never on the runner's lane
+  let w = [rot(d, Math.PI / 2), rot(d, -Math.PI / 2)].sort((x, y) => y.dot(u2) - x.dot(u2))[0];
+  const hardPos = BAG.clone().addScaledVector(w, 5.4);
+  if (side(hardPos) < 3.2) hardPos.addScaledVector(u2, 3.2 - side(hardPos));
+  // easy: the spot where the bag and the ball's last 0.2 s of flight sit closest together in view
+  const ballPt = p.release.clone().lerp(p.target, 1 - 0.2 / p.tB);
+  const f2 = flat(p.th.field);
+  let best = null;
+  for (let r = 4.5; r <= 7.5; r += 0.5) for (let a = 0; a < 360; a += 6) {
+    const c = BAG.clone().add(V(Math.cos(a * Math.PI / 180) * r, 0, Math.sin(a * Math.PI / 180) * r));
+    if (side(c) < 2.2) continue;
+    const seg = flat(BAG).sub(f2), k = clamp(c.clone().sub(f2).dot(seg) / seg.lengthSq(), 0, 1);
+    if (f2.clone().addScaledVector(seg, k).distanceTo(c) < 2) continue;   // not in the throw's path
+    const e1 = flat(BAG).sub(c).normalize(), e2 = flat(ballPt).sub(c).normalize();
+    const spread = Math.acos(clamp(e1.dot(e2), -1, 1));
+    if (!best || spread < best.s) best = { s: spread, c };
+  }
+  const easyPos = best ? best.c : hardPos.clone();
+  p.u0 = B1.clone().addScaledVector(RUN, 6).addScaledVector(FOUL, 1.4);
+  p.u1 = easyPos.lerp(hardPos, p.view);
+  p.uLookF = p.th.field.clone().setY(0.5);
+  const hard = BAG.clone().addScaledVector(u2, 0.25).setY(p.kind === 'jump' ? 0.95 : 0.55);
+  // aim between the bag and the incoming ball (angular midpoint), a little above the ground
+  const eye = easyPos.clone().setY(1.4);
+  const e = BAG.clone().setY(0.3).sub(eye).normalize().add(ballPt.clone().sub(eye).normalize()).normalize();
+  const easy = eye.clone().addScaledVector(e, 5.5);
+  p.uLook = easy.lerp(hard, p.view);
+  p.uFov = lerp(70, 42, p.view);
 }
 
 function runnerDist(p, t) {
@@ -587,13 +682,34 @@ function update(t) {
     else if (t < tg1) {
       const u = (t - tg) / (tg1 - tg), d = p.f1Start.distanceTo(p.f1Ready);
       poseRun(F, d * ease(u) / 1.4 * Math.PI, 0.8);
-      place(F, p.f1Start.clone().lerp(p.f1Ready, ease(u)), lerp(heading(p.f1Ready.clone().sub(p.f1Start)), p.hT, ease((u - 0.6) / 0.4)));
+      place(F, p.f1Start.clone().lerp(p.f1Ready, ease(u)), lerp(heading(p.f1Ready.clone().sub(p.f1Start)), p.hReady, ease((u - 0.6) / 0.4)));
+    } else if (p.kind === 'tag') {
+      if (t < p.tB) { poseStretch(F, 0.6 * ease((t - (p.tB - 0.45)) / 0.45), false); place(F, p.tagRoot, p.hCatch); }
+      else {
+        const u = ease((t - p.tB) / TAG_DT) - 0.4 * ease((t - p.tK - 0.35) / 0.5);
+        poseTag(F, u);
+        place(F, p.tagRoot, p.hCatch + angDiff(p.hCatch, p.hTag) * ease((t - p.tB) / TAG_DT));
+      }
+    } else if (p.kind === 'jump') {
+      const t0 = p.tB - JUMP; let y = 0;
+      if (t < t0 - 0.28) poseStretch(F, 0, false);
+      else if (t < t0) poseJump(F, -ease((t - (t0 - 0.28)) / 0.28));
+      else if (t < p.tK) { const u = (t - p.tB) / JUMP; y = 0.5 * (1 - u * u); poseJump(F, 1 - 0.3 * Math.abs(u)); }
+      else poseJump(F, -0.6 * (1 - ease((t - p.tK) / 0.45)));
+      place(F, V(0, 0, 0), p.hT);
+      const toe = flat(wpos(F.tip.R));
+      F.root.position.copy(p.anchor0).addScaledVector(u2, 0.18).sub(toe);
+      F.root.position.y = y;
     } else {
       let s;
       if (t < p.tB - 0.45) s = 0;
       else if (t < p.tB) s = ease((t - (p.tB - 0.45)) / 0.45);
       else s = 1 - 0.35 * ease((t - p.tB - 0.6) / 0.6);
       poseStretch(F, s, p.low);
+      if (p.kind === 'drop' && t > p.tB) {          // the ball is loose: he looks down for it
+        const k = ease((t - p.tB - 0.08) / 0.3);
+        F.head.rotation.x += 0.6 * k; F.torso.rotation.x += 0.3 * k; F.sh.L.rotation.x += 0.5 * k;
+      }
       const anchor = p.pulled ? p.anchor0.clone().lerp(p.anchor1, ease((t - p.tP) / 0.1)) : p.anchor0;
       place(F, V(0, 0, 0), p.hT);
       const toe = flat(wpos(F.tip.R));
@@ -611,7 +727,7 @@ function update(t) {
     } else {
       if (R.bat) R.bat.visible = false;
       const s = runnerDist(p, t);
-      const phi = Math.PI / 2 + (s - p.D) / 2.1 * Math.PI;
+      const phi = 1.5 * Math.PI + (s - p.D) / 2.1 * Math.PI;
       const amt = t > p.tR + p.rStop ? 0.15 : t > p.tR ? lerp(1, 0.35, (t - p.tR) / p.rStop) : clamp((t - p.tS) / 0.3 + 0.4, 0, 1);
       poseRun(R, phi, amt);
       const h0 = Math.PI / 2, h1 = heading(RUN);
@@ -634,11 +750,12 @@ function update(t) {
   } else if (t < p.tRel - 0.35) bp = wpos(TH.glove);
   else if (t < p.tRel) bp = wpos(TH.hand.R);
   else if (t < p.tB) { bp = ballFlight(p, t); flying = true; }
+  else if (p.kind === 'drop') bp = dropBall(p, t);
   else bp = wpos(F.glove);
   if (bp) ball.position.copy(bp);
   ghosts.forEach((g, i) => {
     const tt = t - (i + 1) * 0.014;
-    g.visible = flying && tt > p.tRel;
+    g.visible = flying && tt > p.tRel && p.view < 0.5;
     if (g.visible) g.position.copy(ballFlight(p, tt));
   });
   // dust puff at the runner's step on the bag
@@ -651,6 +768,16 @@ function update(t) {
     d.scale.setScalar(0.15 + k * 0.4); d.material.opacity = 0.7 * (1 - k);
   });
 }
+function dropBall(p, t) {
+  // the ball hits the pocket, pops out and bounces away
+  const tau = t - p.tB, R0 = 0.037;
+  const pos = p.target.clone().addScaledVector(p.dropV, (1 - Math.exp(-2.2 * tau)) / 2.2);
+  const vy = 1.4, y0 = p.target.y, g = 9.8;
+  const t1 = (vy + Math.sqrt(vy * vy + 2 * g * (y0 - R0))) / g;   // first bounce
+  if (tau < t1) pos.y = y0 + vy * tau - g / 2 * tau * tau;
+  else { const b = tau - t1; pos.y = R0 + Math.max(0, 1.6 * b - g / 2 * b * b); }
+  return pos;
+}
 function ballFlight(p, t) {
   const u = clamp((t - p.tRel) / (p.tB - p.tRel), 0, 1);
   const d = p.release.distanceTo(p.target);
@@ -660,14 +787,26 @@ function ballFlight(p, t) {
 function angDiff(a, b) { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; }
 
 /* ---------------- cameras ---------------- */
-const CAM_POS = B1.clone().addScaledVector(FOUL, 2.2).addScaledVector(RUN, 9).setY(3.2);
-const CAM_LOOK = B1.clone().addScaledVector(uH, 6).addScaledVector(u2, 1.0).setY(0.5);
 function liveCam(t) {
   const p = play;
-  const k = p ? ease((t - (p.tRel - 0.6)) / (p.tB + 0.6)) * 0.22 : 0;
-  cam.fov = 50;
-  cam.position.copy(CAM_POS).lerp(BAG.clone().setY(1.2), k);
-  cam.lookAt(CAM_LOOK.clone().lerp(BAG.clone().addScaledVector(uH, 3).addScaledVector(u2, 0.6).setY(0.6), k * 1.3));
+  if (!p || !p.u0) return;
+  // position: set in foul ground, then a run into the infield once the ball is hit
+  const r0 = p.tHit + 0.15, r1 = p.tHit + 1.55;
+  const u = ease((t - r0) / (r1 - r0));
+  const pos = p.u0.clone().lerp(p.u1, u);
+  const running = t > r0 && t < r1;
+  const stride = (t - r0) * 2.6 * Math.PI;
+  pos.y = lerp(1.38, 1.5, u) + (running ? 0.035 * Math.abs(Math.sin(stride)) : 0);
+  if (running) pos.addScaledVector(V(-(p.u1.z - p.u0.z), 0, p.u1.x - p.u0.x).normalize(), 0.025 * Math.sin(stride / 2));
+  // gaze: the batter, then the ball to the fielder, then the bag before the throw is made
+  const home = HOME.clone().setY(0.9);
+  let look;
+  if (t < p.tHit) look = home;
+  else if (t < p.tField) look = home.lerp(p.uLookF, ease((t - p.tHit) / (p.tField - p.tHit)));
+  else look = p.uLookF.clone().lerp(p.uLook, ease((t - p.tField) / Math.max(0.2, p.tRel - 0.3 - p.tField)));
+  cam.fov = lerp(52, p.uFov, ease((t - p.tField) / 0.6));
+  cam.position.copy(pos);
+  cam.lookAt(look);
   cam.updateProjectionMatrix();
 }
 function replayCams() {
@@ -677,8 +816,8 @@ function replayCams() {
   cam.lookAt(BAG.clone().addScaledVector(u2, 0.4).setY(0.5));
   cam.updateProjectionMatrix();
   const side = V(-p.dirT.z, 0, p.dirT.x); if (side.dot(FOUL) > 0) side.negate();
-  camA.position.copy(p.target).addScaledVector(side, 1.5).addScaledVector(p.dirT, 0.5); camA.position.y += 0.55;
-  camA.lookAt(p.target); camA.updateProjectionMatrix();
+  camA.position.copy(p.keyPt).addScaledVector(side, 1.5).addScaledVector(p.dirT, 0.5); camA.position.y += 0.55;
+  camA.lookAt(p.keyPt); camA.updateProjectionMatrix();
   camB.position.copy(CONTACT).addScaledVector(FOUL, 1.1).addScaledVector(uH, 0.25).setY(0.3);
   camB.lookAt(BAG.clone().setY(0.06)); camB.updateProjectionMatrix();
 }
@@ -726,6 +865,9 @@ const SFX = {
   thud: w => { tone(w, 95, 45, 0.11, 1.0); noise(w, 0.07, 'lowpass', 500, 0.5, 0.5); },
   good: w => { tone(w, 880, 880, 0.1, 0.25); tone(w + 0.1, 1320, 1320, 0.18, 0.25); noise(w, 1.4, 'bandpass', 900, 0.4, 0.25); },
   bad: w => { tone(w, 180, 120, 0.3, 0.25, 'sawtooth'); },
+  tag: w => { noise(w, 0.05, 'lowpass', 700, 0.8, 0.9); },
+  step: w => { tone(w, 120, 60, 0.08, 0.55); noise(w, 0.05, 'lowpass', 400, 0.5, 0.35); },
+  bounce: w => { noise(w, 0.03, 'bandpass', 600, 1, 0.3); },
   tick: w => { tone(w, 1500, 1500, 0.03, 0.12, 'square'); },
 };
 function sfx(name, at = 0) { if (!actx) return; SFX[name](actx.currentTime + Math.max(0, at)); }
@@ -783,6 +925,9 @@ function beginLive() {
     const lead = 0.06 - p.tStart;
     sfx('crack', lead + p.tHit); sfx('pitchPop', lead + p.tField);
     sfx('pop', lead + p.tB); sfx('thud', lead + p.tR);
+    if (p.kind === 'tag') sfx('tag', lead + p.tK);
+    if (p.kind === 'jump') sfx('step', lead + p.tK);
+    if (p.kind === 'drop') sfx('bounce', lead + p.tB + 0.42);
   }
 }
 function setButtons(on) { ui.safe.disabled = ui.out.disabled = !on; }
@@ -796,10 +941,10 @@ function decide(call) {
   if (correct) {
     const close = 1 - clamp(Math.abs(p.delta) / 0.22, 0, 1);
     const speed = clamp(1 - rt / DECIDE, 0, 1);
-    pts = 300 + Math.round(close * 800) + Math.round(speed * 300) + (p.pulled ? 300 : 0) + Math.min(streak - 1, 5) * 80;
+    pts = 300 + Math.round(close * 800) + Math.round(speed * 300) + (p.kind !== 'normal' ? 300 : 0) + Math.min(streak - 1, 5) * 80;
   }
   score += pts;
-  results.push({ correct, timeout, pts, rt, delta: p.delta, call: p.call, you: call, pulled: p.pulled });
+  results.push({ correct, timeout, pts, rt, delta: p.delta, call: p.call, you: call, pulled: p.pulled, kind: p.kind });
   if (call) { (call === 'SAFE' ? ui.safe : ui.out).classList.add('chosen'); speak(call === 'SAFE' ? 'Safe!' : "He's out!"); }
   state = 'result';
   setButtons(false);
@@ -820,6 +965,9 @@ function decide(call) {
 }
 function diffText(p) {
   const ms = Math.round(Math.abs(p.delta) * 1000);
+  if (p.kind === 'drop') return '一壘手漏接';
+  if (p.kind === 'tag') return p.delta > 0 ? `觸殺早 ${ms} 毫秒` : `腳早 ${ms} 毫秒`;
+  if (p.kind === 'jump') return p.delta > 0 ? `落地踩壘早 ${ms} 毫秒` : `跑者早 ${ms} 毫秒`;
   return p.delta > 0 ? `球早 ${ms} 毫秒` : `腳早 ${ms} 毫秒`;
 }
 function showBanner(correct, timeout, pts) {
@@ -830,11 +978,12 @@ function showBanner(correct, timeout, pts) {
   $('bnDelta').textContent = diffText(p);
   let main;
   if (timeout) main = '猶豫就輸了！';
-  else if (!correct) main = p.pulled ? '腳離壘了！' : ms < 30 ? '差一點點…' : '誤判！';
+  else if (!correct) main = p.pulled ? '腳離壘了！' : p.kind === 'drop' ? '球掉了！' : ms < 30 ? '差一點點…' : '誤判！';
   else if (p.pulled) main = '眼尖！腳離壘';
+  else if (p.kind === 'drop') main = '看到漏接了！';
   else main = ms < 25 ? '千鈞一髮！' : ms < 60 ? '毫釐之間！' : ms < 110 ? '看得一清二楚！' : '正確判決！';
   $('bnMain').textContent = main;
-  $('bnPts').textContent = correct ? `+${fmt(pts)} 分` + (streak > 1 ? `　${streak} 連擊` : '') : (p.pulled ? '一壘手接球前腳已離開壘包' : '下一球扳回來！');
+  $('bnPts').textContent = correct ? `+${fmt(pts)} 分` + (streak > 1 ? `　${streak} 連擊` : '') : (p.pulled ? '一壘手接球前腳已離開壘包' : p.kind === 'drop' ? '一壘手沒接穩，跑者安全上壘' : p.kind === 'tag' ? '觸殺：看手套碰到跑者和腳踩壘哪個先' : p.kind === 'jump' ? '跳接：要等一壘手的腳落回壘包' : '下一球扳回來！');
   b.classList.add('show');
 }
 function hideBanner() { ui.banner.classList.remove('show'); clearTimeout(bannerTimer); }
@@ -842,13 +991,14 @@ function hideBanner() { ui.banner.classList.remove('show'); clearTimeout(bannerT
 function startReplay() {
   if (state !== 'result') return;
   const p = play;
-  const a = Math.min(p.tB, p.tR), b = Math.max(p.tB, p.tR);
+  const a = Math.min(p.tK, p.tR, p.tB), b = Math.max(p.tK, p.tR);
   replay = { t: a - 0.85, a, b, end: b + 0.55, popped: false, thudded: false, hold: 0 };
   state = 'replay';
   replayCams();
   $('replayTag').style.display = 'flex';
   $('replayDelta').textContent = diffText(p) + (p.pulled ? '・腳離壘' : '');
   $('btnSkip').style.display = 'block';
+  $('insetA').querySelector('span').textContent = p.kind === 'jump' ? '一壘手落地' : p.kind === 'tag' ? '觸殺' : '手套';
   $('insetA').classList.remove('hit'); $('insetB').classList.remove('hit');
   layoutInsets(true);
 }
@@ -909,6 +1059,7 @@ window.addEventListener('resize', resize);
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - lastFrame) / 1000); lastFrame = now;
+  if (debugT !== null && play) { update(debugT); liveCam(debugT); render(); return; }
   if (state === 'title' || state === 'summary') {
     if (!play) makePlay(0, false);
     simT = play.tStart; update(simT); titleCam(dt);
@@ -935,8 +1086,8 @@ function frame(now) {
     if (r.t < r.end) {
       const near = r.t > r.a - 0.12 && r.t < r.b + 0.12;
       r.t += dt * (near ? 0.07 : 0.3);
-      if (!r.popped && r.t >= p.tB) { r.popped = true; sfx('pop'); markInset('insetA', p.tB <= p.tR); }
-      if (!r.thudded && r.t >= p.tR) { r.thudded = true; sfx('thud'); markInset('insetB', p.tR < p.tB); }
+      if (!r.popped && r.t >= p.tK) { r.popped = true; sfx(p.kind === 'tag' ? 'tag' : p.kind === 'jump' ? 'step' : 'pop'); markInset('insetA', p.tK <= p.tR); }
+      if (!r.thudded && r.t >= p.tR) { r.thudded = true; sfx('thud'); markInset('insetB', p.tR < p.tK); }
     } else if ((r.hold += dt) > 1.6) { r.t = r.a - 0.85; r.hold = 0; r.popped = r.thudded = false; $('insetA').classList.remove('hit'); $('insetB').classList.remove('hit'); }
     update(r.t);
   }
@@ -944,9 +1095,9 @@ function frame(now) {
 }
 function markInset(id, first) {
   const p = play, el = $(id); el.classList.add('hit');
-  el.querySelector('em').textContent = first ? '先到！' : `晚 ${Math.round(Math.abs(p.delta) * 1000)} ms`;
+  el.querySelector('em').textContent = id === 'insetA' && p.kind === 'drop' ? '漏接！' : first ? '先到！' : `晚 ${Math.round(Math.abs(p.delta) * 1000)} ms`;
 }
-let debugCam = null;
+let debugCam = null, debugT = null;
 function render() {
   if (debugCam) { cam.fov = debugCam[6]; cam.position.set(debugCam[0], debugCam[1], debugCam[2]); cam.lookAt(debugCam[3], debugCam[4], debugCam[5]); cam.updateProjectionMatrix(); }
   renderer.setScissorTest(false);
@@ -1003,7 +1154,7 @@ const best = +store.get('fbu-best') || 0;
 if (best) $('tBest').textContent = `最佳紀錄 ${fmt(best)} 分`;
 
 // test hook (used by automated checks)
-window.__fbu = { debugCam: v => { debugCam = v; }, fig: () => fig, get state() { return state; }, get play() { return play; }, decide, nextPlay, startGame, get results() { return results; } };
+window.__fbu = { liveCam: t => liveCam(t), project: v => { cam.updateMatrixWorld(); return v.clone().project(cam); }, debugCam: v => { debugCam = v; }, debugT: v => { debugT = v; }, update: t => update(t), makePlay: (i, pl, k) => makePlay(i, pl, k), fig: () => fig, get state() { return state; }, get play() { return play; }, decide, nextPlay, startGame, get results() { return results; } };
 
 resize();
 refreshStats();
