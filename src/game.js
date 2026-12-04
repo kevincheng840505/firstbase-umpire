@@ -597,24 +597,27 @@ function makePlay(i, pulledLeft, force) {
 function umpireSpots(p) {
   const d = flat(BAG.clone().sub(p.th.field)).normalize();          // the throw's direction
   const side = c => c.clone().sub(B1).dot(u2);                        // > 0: fair territory, off the runner's lane
-  // hard: square to the throw, about 5.5 m from the bag, never on the runner's lane
-  let w = [rot(d, Math.PI / 2), rot(d, -Math.PI / 2)].sort((x, y) => y.dot(u2) - x.dot(u2))[0];
-  const hardPos = BAG.clone().addScaledVector(w, 5.4);
-  if (side(hardPos) < 3.2) hardPos.addScaledVector(u2, 3.2 - side(hardPos));
-  // easy: the spot where the bag and the ball's last 0.2 s of flight sit closest together in view
+  // the umpire always works from the outside of the throw: the side of the throw line away from the
+  // infield (toward right field), never between the fielder and home where the ball has to come through
+  let out = V(-d.z, 0, d.x);
+  if (out.dot(B1.clone().addScaledVector(RUN, 10).addScaledVector(u2, 4).sub(BAG)) < 0) out.negate();
+  const ok = c => side(c) >= 1.8 && c.clone().sub(BAG).dot(out) >= 2.0;
   const ballPt = p.release.clone().lerp(p.target, 1 - 0.2 / p.tB);
-  const f2 = flat(p.th.field);
-  let best = null;
-  for (let r = 4.5; r <= 7.5; r += 0.5) for (let a = 0; a < 360; a += 6) {
-    const c = BAG.clone().add(V(Math.cos(a * Math.PI / 180) * r, 0, Math.sin(a * Math.PI / 180) * r));
-    if (side(c) < 2.2) continue;
-    const seg = flat(BAG).sub(f2), k = clamp(c.clone().sub(f2).dot(seg) / seg.lengthSq(), 0, 1);
-    if (f2.clone().addScaledVector(seg, k).distanceTo(c) < 2) continue;   // not in the throw's path
+  let hardB = null, easyB = null;
+  for (let r = 5.5; r <= 7.5; r += 0.5) for (let a = 0; a < 360; a += 4) {
+    const w = V(Math.cos(a * Math.PI / 180), 0, Math.sin(a * Math.PI / 180));
+    const c = BAG.clone().addScaledVector(w, r);
+    if (!ok(c)) continue;
+    // hard: as close to 90 degrees to the throw as the rules above allow, about 6.5 m from the bag
+    const h = Math.abs(w.dot(d)) + Math.abs(r - 6.5) * 0.02;
+    if (!hardB || h < hardB.s) hardB = { s: h, c };
+    // easy: where the bag and the ball's last 0.2 s of flight sit closest together in view
     const e1 = flat(BAG).sub(c).normalize(), e2 = flat(ballPt).sub(c).normalize();
-    const spread = Math.acos(clamp(e1.dot(e2), -1, 1));
-    if (!best || spread < best.s) best = { s: spread, c };
+    const sp = Math.acos(clamp(e1.dot(e2), -1, 1));
+    if (!easyB || sp < easyB.s) easyB = { s: sp, c };
   }
-  const easyPos = best ? best.c : hardPos.clone();
+  const hardPos = hardB ? hardB.c : BAG.clone().addScaledVector(out, 6.5);
+  const easyPos = easyB ? easyB.c : hardPos.clone();
   p.u0 = B1.clone().addScaledVector(RUN, 6).addScaledVector(FOUL, 1.4);
   p.u1 = easyPos.lerp(hardPos, p.view);
   p.uLookF = p.th.field.clone().setY(0.5);
