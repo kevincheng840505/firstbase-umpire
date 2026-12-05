@@ -102,6 +102,7 @@
         <li>觸殺：一壘手離壘接球，手套碰到跑者比跑者踩壘早 → OUT。</li>
         <li>差距越小、判得越快，分數越高；連續答對有連擊加分。</li>
       </ol>
+      <p class="credits">球員模型：Microsoft Rocketbox（MIT）。打擊頭盔："Baseball Helmet" by Microsoft，Sketchfab，CC BY 4.0。</p>
       <button class="big-btn" id="btnHelpClose">知道了</button>
     </div>
   </div>
@@ -124,8 +125,8 @@
   var loader = new THREE.GLTFLoader();
   function buf(b64) { var s = atob(b64), a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a.buffer; }
   function parse(b64) { return new Promise(function (ok, no) { loader.parse(buf(b64), '', function (g) { ok(g.scene); }, no); }); }
-  Promise.all([parse(window.__GLB.players), parse(window.__GLB.stadium)]).then(function (r) {
-    window.__MODELS = { players: r[0], stadium: r[1] };
+  Promise.all([parse(window.__GLB.players), parse(window.__GLB.stadium), parse(window.__GLB.players_rb)]).then(function (r) {
+    window.__MODELS = { players: r[0], stadium: r[1], players_rb: r[2] };
     window.__startGame();
   }).catch(function (e) { document.getElementById('btnStart').textContent = '模型載入失敗'; console.error(e); });
 })();

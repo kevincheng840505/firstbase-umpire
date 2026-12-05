@@ -15,3 +15,13 @@ Not wired into the game yet.
 Base character Pilot_Male_03 (short-sleeve shirt + slacks); the pilot cap shells are deleted.
 Helmet: "Baseball Helmet" by Microsoft on Sketchfab, CC BY 4.0 (credit required) — STL supplied by Kevin,
 rotated 50° about X, decimated to ~6k tris and parented to Bip01 Head. Not committed; pass its path in helmet.stl.
+
+## Game build (players_rb.glb)
+
+```
+RB=../rb HELMET_STL=/path/to/baseball-helmet.stl python build_rb_players.py -- ../../assets/models/players_rb.glb
+python3 ../../tools/build.py
+```
+- textures/: kit textures (home / away / ump) already recoloured, sponsor print removed with delogo.py.
+- The helmet STL ("Baseball Helmet" by Microsoft, Sketchfab, CC BY 4.0) is not committed; download it from Sketchfab.
+- shot2.js: screenshot a figure in a frozen play (`node shot2.js '{"out":"a.png","who":"F1B","dt":0}'`).

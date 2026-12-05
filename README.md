@@ -31,11 +31,16 @@ tools/blender/build_models.py   用 Blender Python 程序化建出所有模型�
 tools/blender/build_realistic.py  寫實球員：MakeHuman（CC0）人體、照片級皮膚、眼睛、頭髮、衣服鞋子，套成棒球制服後綁骨架匯出
 tools/blender/mh_assets.py      讀取 MakeHuman 素材（人體變形、衣物貼合）
 assets/mh_web/      MakeHuman CC0 素材（人體、皮膚貼圖、衣服、頭髮，見該資料夾 README）
+tools/rocketbox/build_rb_players.py  新球員：Microsoft Rocketbox（MIT）人物 + 頭盔，匯出 assets/models/players_rb.glb
 vendor/             three.js r170 與 GLTFLoader（MIT）
 tools/build.py      把程式碼和模型打包成單一 index.html
 ```
 
 所有 3D 模型（球員各部位、帽子、頭盔、手套、球棒、球鞋、棒球、壘包、投手丘、全壘打牆、看台、休息區、照明塔、界外標竿、本壘後網、記分板）都由 Blender 建出。球員用 MakeHuman 社群的 CC0 寫實素材（照片級皮膚貼圖、眼睛、頭髮、衣物）組成，是通用人物，不是任何真實球員的肖像。
+
+目前畫面上的球員用 [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox)（MIT）寫實人物：上半身是 Sports_Male_02/03 的運動上衣，下半身是 Pilot_Male_03 的長褲，貼圖重新上色成主隊、客隊、裁判三套。動作仍由遊戲內的姿勢骨架驅動，每格轉到 Rocketbox 骨架上。
+
+打擊頭盔："Baseball Helmet" by Microsoft（Sketchfab），授權 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。
 
 重建模型（需要 Blender 4.2 以上，或 `pip install bpy`）：
 
