@@ -20,6 +20,11 @@ mesh.name='rb_player'
 import bmesh, math
 from mathutils import Vector, Matrix
 def B(n): return Vector(arm.matrix_world@arm.data.bones[n].head_local)
+def interp(tab,x):
+    for (x0,y0),(x1,y1) in zip(tab,tab[1:]):
+        if x0<=x<=x1: return y0+(y1-y0)*(x-x0)/(x1-x0)
+    return tab[0][1] if x<tab[0][0] else tab[-1][1]
+PROF=[(0.10,0.074),(0.14,0.069),(0.30,0.068),(0.45,0.070),(0.55,0.074),(0.70,0.086),(0.86,0.100)]
 # ---- tighten soccer-short flare into baseball pants; blouse the fabric over knee/calf ----
 Mw=mesh.matrix_world; Mi=Mw.inverted()
 for side in 'LR':
@@ -27,70 +32,96 @@ for side in 'LR':
     sgn=1 if hip.x>0 else -1
     for v in mesh.data.vertices:
         w=Mw@v.co
-        if w.x*sgn<0.015 or w.z<0.30 or w.z>0.88: continue
+        if w.x*sgn<0.015 or w.z<0.115 or w.z>0.88: continue
         if w.z>knee.z: c=hip.lerp(knee,(hip.z-w.z)/(hip.z-knee.z))
         else: c=knee.lerp(ank,(knee.z-w.z)/(knee.z-ank.z))
         d=Vector((w.x-c.x,w.y-c.y,0)); r=d.length
         if r<1e-4 or r>0.2: continue
-        t=min(max((w.z-0.50)/(0.86-0.50),0),1)
-        rref=0.066+0.034*t
-        if r>rref: nr=rref+(r-rref)*0.30
-        else: nr=r
-        # loose fabric from just above the sock line up to the hem
-        k=min(max((w.z-0.36)/0.08,0),1)*min(max((0.60-w.z)/0.06,0),1)
-        nr*=1+0.13*k
+        rprof=interp(PROF,w.z)
+        if r>rprof: nr=rprof+(r-rprof)*0.30
+        else: nr=r+(rprof-r)*0.85*min(1,max(0,(0.80-w.z)/0.10))   # straight, loose leg down to the ankle
         w2=Vector((c.x,c.y,w.z))+d*(nr/r)
         v.co=Mi@w2
-# ---- batting helmet, parented to the head bone ----
-cx,cy,cz=0.0,-0.018,1.690; rx,ry,rz=0.104,0.118,0.126
-def cut(th):  # th: 0 = face (+y), +-pi/2 = sides
-    c=math.cos(th); f=max(c,0)**2; bk=max(-c,0)**2; sd=math.sin(th)**2
-    base=1.728*f+1.662*sd+1.600*bk
-    flap=math.exp(-((th-math.pi/2+0.05)/0.50)**4)   # ear flap on +x side
-    return base-0.088*flap
-NU,NV=128,30; bm=bmesh.new(); rows=[]
-for j in range(NV+1):
+# ---- batting helmet (modelled on a pro single-flap shell: short moulded brim, vents,
+#      flap over the left ear down to the jaw with an ear hole, low flared back, rubber edge trim) ----
+cx,cy,cz=0.0,-0.015,1.690; rx,ry,rz=0.104,0.122,0.126
+def interp(tab,x):
+    for (x0,y0),(x1,y1) in zip(tab,tab[1:]):
+        if x0<=x<=x1: return y0+(y1-y0)*(x-x0)/(x1-x0)
+    return tab[-1][1]
+# degrees from the face (-y); + = left side (+x, the flap side facing the pitcher for a right-handed batter)
+FLAP=[(0,1.726),(40,1.721),(52,1.705),(60,1.620),(68,1.556),(90,1.546),(112,1.556),(126,1.592),(145,1.603),(165,1.592),(180,1.588)]
+OPEN=[(0,1.726),(40,1.721),(60,1.700),(74,1.676),(90,1.668),(108,1.664),(124,1.636),(148,1.602),(165,1.592),(180,1.588)]
+def cut(th):
+    d=math.degrees(th); return interp(FLAP,d) if d>=0 else interp(OPEN,-d)
+EAR=(math.radians(96),1.650)   # ear hole centre (angle, height)
+def ellip(th,z):
+    al=math.acos(max(-0.97,min(1,(z-cz)/rz))); sh=math.sin(al)
+    if z<cz-0.01: sh=max(sh,0.95)
+    if abs(th)>math.radians(120) and z<1.635: sh*=1+0.07*min(1,(1.635-z)/0.04)   # rear flare
+    return Vector((cx+rx*sh*math.sin(th), cy-ry*sh*math.cos(th), z))
+NU,NV=112,34; bm=bmesh.new(); rows=[]
+for j in range(1,NV+1):
     row=[]
     for i in range(NU):
-        th=2*math.pi*i/NU; zc=min(cut(th),cz+rz*0.999)
+        th=2*math.pi*i/NU-math.pi; zc=cut(th)
         amax=math.acos(max(-0.97,(zc-cz)/rz)); al=amax*j/NV
-        z=cz+rz*math.cos(al); sh=math.sin(al)
-        if z<cz-0.01: sh=max(sh,0.93)   # keep the flap close to the face below the equator
-        row.append(bm.verts.new((cx+rx*sh*math.sin(th), cy-ry*sh*math.cos(th), z)))
+        row.append(bm.verts.new(ellip(th,cz+rz*math.cos(al))))
     rows.append(row)
-for j in range(NV):
-    for i in range(NU):
-        a_,b_,c_,d_=rows[j][i],rows[j][(i+1)%NU],rows[j+1][(i+1)%NU],rows[j+1][i]
-        if j==0: 
-            if a_ is not b_: pass
-        bm.faces.new([a_,b_,c_,d_]) if j>0 else None
 top=bm.verts.new((cx,cy,cz+rz))
-for i in range(NU): bm.faces.new([top,rows[1][(i+1)%NU],rows[1][i]])
-for v in rows[0]: bm.verts.remove(v)
+def inhole(v):
+    p=v.co; th=math.atan2(p.x-cx,-(p.y-cy))
+    return ((th-EAR[0])/math.radians(10))**2+((p.z-EAR[1])/0.019)**2<1
+for i in range(NU): bm.faces.new([top,rows[0][(i+1)%NU],rows[0][i]])
+for j in range(NV-1):
+    for i in range(NU):
+        q=[rows[j][i],rows[j][(i+1)%NU],rows[j+1][(i+1)%NU],rows[j+1][i]]
+        bm.faces.new(q)
 bmesh.ops.recalc_face_normals(bm,faces=bm.faces)
 hm=bpy.data.meshes.new('rb_helmet'); bm.to_mesh(hm)
 helm=bpy.data.objects.new('rb_helmet',hm); bpy.context.collection.objects.link(helm)
-s=helm.modifiers.new('s','SOLIDIFY'); s.thickness=0.011; s.offset=1; s.use_rim=True
-# ear-flap jaw extension: push flap verts slightly outward/forward for a flared rim
-bpy.context.view_layer.objects.active=helm
-bpy.ops.object.modifier_apply(modifier='s')
-# brim
-bm=bmesh.new(); N=24
+def mk(name,col,rough):
+    m=bpy.data.materials.new(name); m.use_nodes=True; b=m.node_tree.nodes['Principled BSDF']
+    b.inputs['Base Color'].default_value=col; b.inputs['Roughness'].default_value=rough; return m
+hmat=mk('rb_helmet',(0.025,0.04,0.13,1),0.22); trim=mk('rb_helmet_trim',(0.012,0.012,0.012,1),0.7)
+helm.data.materials.append(hmat); helm.data.materials.append(trim)
+sm=helm.modifiers.new('s','SOLIDIFY'); sm.thickness=0.010; sm.offset=1; sm.use_rim=True; sm.material_offset_rim=1
+bpy.context.view_layer.objects.active=helm; bpy.ops.object.modifier_apply(modifier='s')
+parts=[helm]
+def surf(th,al):
+    z=cz+rz*math.cos(al); p=ellip(th,z)
+    n=Vector(((p.x-cx)/rx**2,(p.y-cy)/ry**2,(p.z-cz)/rz**2)).normalized(); return p,n
+# brim: short, moulded, slightly drooped, wraps temple to temple
+bm=bmesh.new(); N=30; W=math.radians(62)
 for i in range(N+1):
-    a=-0.85+1.7*i/N
-    for rr,zz in ((0.97,0.0),(1.40,-0.022)):
-        bm.verts.new((cx+math.sin(a)*rx*(1+(rr-1)*0.35), cy-math.cos(a)*ry*rr, 1.730+zz-0.010*a*a))
+    th=-W+2*W*i/N; e=math.cos(math.pi/2*abs(th)/W)**0.55
+    z0=1.724
+    p,_=surf(th,math.acos((z0-cz)/rz)); out=Vector((math.sin(th),-math.cos(th),0))
+    bm.verts.new(p+out*0.004)
+    bm.verts.new(p+out*(0.004+0.048*e)+Vector((0,0,-0.011*e)))
 bm.verts.ensure_lookup_table()
-for i in range(N):
-    bm.faces.new([bm.verts[2*i],bm.verts[2*i+2],bm.verts[2*i+3],bm.verts[2*i+1]])
-bmm=bpy.data.meshes.new('brim'); bm.to_mesh(bmm); br=bpy.data.objects.new('brim',bmm); bpy.context.collection.objects.link(br)
-s=br.modifiers.new("s","SOLIDIFY"); s.thickness=0.005
-bpy.context.view_layer.objects.active=br; bpy.ops.object.modifier_apply(modifier='s')
-bpy.ops.object.select_all(action='DESELECT'); helm.select_set(True); br.select_set(True); bpy.context.view_layer.objects.active=helm; bpy.ops.object.join()
+for i in range(N): bm.faces.new([bm.verts[2*i],bm.verts[2*i+1],bm.verts[2*i+3],bm.verts[2*i+2]])
+bmesh.ops.recalc_face_normals(bm,faces=bm.faces)
+me=bpy.data.meshes.new('brim'); bm.to_mesh(me); br=bpy.data.objects.new('brim',me); bpy.context.collection.objects.link(br)
+br.data.materials.append(hmat); br.data.materials.append(trim)
+sm=br.modifiers.new('s','SOLIDIFY'); sm.thickness=0.006; sm.offset=0; sm.use_rim=True
+bpy.context.view_layer.objects.active=br; bpy.ops.object.modifier_apply(modifier='s'); parts.append(br)
+# vents: dark slots in the shell (two front, two crown, two rear) + perforations on the ear hole ring
+for th,al,L,Wd in [(0.42,0.80,0.020,0.007),(-0.42,0.80,0.020,0.007),(0.30,0.30,0.022,0.007),(-0.30,0.30,0.022,0.007),
+                   (2.75,0.62,0.020,0.007),(EAR[0],math.acos((EAR[1]-cz)/rz),0.034,0.026),(-2.75,0.62,0.020,0.007),(1.55,0.95,0.016,0.006),(-1.55,0.95,0.016,0.006)]:
+    p,n=surf(th,al); t=Vector((-math.sin(th)*math.cos(al)*0,0,0))
+    # meridian tangent (front-back) and its side vector
+    p2,_=surf(th,al+0.01); tm=(p2-p).normalized(); ts=n.cross(tm).normalized()
+    bm=bmesh.new(); vs=[]
+    for k in range(16):
+        a=2*math.pi*k/16; vs.append(bm.verts.new(p+n*(0.0103 if L<0.03 else 0.0135)+tm*math.cos(a)*L/2+ts*math.sin(a)*Wd/2))
+    bm.faces.new(vs)
+    me=bpy.data.meshes.new('vent'); bm.to_mesh(me); vo=bpy.data.objects.new('vent',me); bpy.context.collection.objects.link(vo)
+    vo.data.materials.append(trim); parts.append(vo)
+bpy.ops.object.select_all(action='DESELECT')
+for o in parts: o.select_set(True)
+bpy.context.view_layer.objects.active=helm; bpy.ops.object.join()
 for p in helm.data.polygons: p.use_smooth=True
-hmat=bpy.data.materials.new('rb_helmet'); hmat.use_nodes=True; bs=hmat.node_tree.nodes['Principled BSDF']
-bs.inputs['Base Color'].default_value=(0.03,0.05,0.16,1); bs.inputs['Roughness'].default_value=0.28
-helm.data.materials.append(hmat)
 mw=helm.matrix_world.copy(); helm.parent=arm; helm.parent_type='BONE'; helm.parent_bone='Bip01 Head'; helm.matrix_world=mw
 clips=sys.argv[sys.argv.index('--')+1:]
 arm.animation_data_create(); clips_done=set()
