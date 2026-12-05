@@ -280,21 +280,6 @@ function decalTex(draw, w, h) {
   const tx = new T.CanvasTexture(c); tx.colorSpace = T.SRGBColorSpace; tx.flipY = false; tx.anisotropy = 4; return tx;
 }
 function makePlayer(o) {
-  const skinMap = SKIN_MAPS[o.skin ?? Math.floor(Math.random() * SKIN_MAPS.length)];
-  const M = {
-    athlete_body: new T.MeshPhysicalMaterial({ map: skinMap, roughness: 0.52, sheen: 0.25, sheenRoughness: 0.5, sheenColor: 0xffd0b0 }),
-    athlete_jersey: cloth(fabric('jersey', o.jersey, o.trim ?? o.accent, o.button ?? 0xf4f1ea)),
-    athlete_pants: cloth(fabric('pants', o.pants, o.stripe ?? o.accent, 0)),
-    athlete_hair: new T.MeshStandardMaterial({ map: srcMap('athlete_hair'), color: pick(HAIR), roughness: 0.75, alphaTest: 0.35, side: T.DoubleSide }),
-    athlete_shoe: SHARED.shoe, athlete_eyes: SHARED.eyes, athlete_brow: SHARED.brow, athlete_lash: SHARED.lash, belt: SHARED.belt,
-  };
-  if (o.team) M.decal_chest = new T.MeshStandardMaterial({ roughness: 0.6, transparent: true, alphaTest: 0.2, polygonOffset: true, polygonOffsetFactor: -2,
-    map: decalTex((g, w, h) => { g.fillStyle = o.numColor; g.font = 'italic 900 ' + (h * 0.62) + 'px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.lineWidth = h * 0.06; g.strokeStyle = o.numEdge || '#ffffff'; g.strokeText(o.team, w / 2, h * 0.52); g.fillText(o.team, w / 2, h * 0.52); }, 512, 224) });
-  if (o.number) M.decal_back = new T.MeshStandardMaterial({ roughness: 0.6, transparent: true, alphaTest: 0.2, polygonOffset: true, polygonOffsetFactor: -2,
-    map: decalTex((g, w, h) => { g.fillStyle = o.numColor; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.font = '900 ' + (h * 0.58) + 'px "Arial Black", Impact, sans-serif'; g.lineWidth = h * 0.035; g.strokeStyle = o.numEdge || '#ffffff';
-      g.strokeText(o.number, w / 2, h * 0.6); g.fillText(o.number, w / 2, h * 0.6); }, 256, 256) });
   const capMat = new T.MeshPhysicalMaterial({ color: o.capColor ?? o.accent, roughness: 0.85, sheen: 0.5, sheenRoughness: 0.6, sheenColor: 0xffffff });
   const helmetMat = new T.MeshPhysicalMaterial({ color: o.accent, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.08 });
   const root = new T.Group();
@@ -305,14 +290,6 @@ function makePlayer(o) {
     (parent ? bone[parent] : root).add(b); bone[name] = b;
   }
   root.updateMatrixWorld(true);
-  const skeleton = new T.Skeleton(SKIN[0].skeleton.bones.map(b => bone[b.name]));
-  for (const src of SKIN) {
-    const m = M[src.name] || M[src.material.name];
-    if (!m) continue;
-    const sm = new T.SkinnedMesh(src.geometry, m);
-    sm.castShadow = !/brow|lash|decal|eyes/.test(src.name); sm.receiveShadow = true; sm.frustumCulled = false;
-    root.add(sm); sm.bind(skeleton, sm.matrixWorld);
-  }
   const part = (parent, name, material) => {
     const src = PART[name]; if (!src) return null;
     const m = new T.Mesh(src.geometry, material || SHARED[src.material.name] || src.material);
@@ -335,9 +312,129 @@ function makePlayer(o) {
     bat.rotation.set(-0.5, 0, 0.5);
   }
   scene.add(root);
-  return { root, pelvis: bone.pelvis, torso, head, glove, bat,
+  const p = { root, pelvis: bone.pelvis, torso, head, glove, bat, bone,
     sh: { L: bone.sh_L, R: bone.sh_R }, el: { L: bone.el_L, R: bone.el_R }, hand: { L: bone.hand_L, R: bone.hand_R },
     hip: { L: bone.hip_L, R: bone.hip_R }, kn: { L: bone.kn_L, R: bone.kn_R }, tip: { L: bone.toe_L, R: bone.toe_R } };
+  dressRb(p, o);
+  return p;
+}
+
+/* ---------------- Rocketbox (MIT) athletes, driven by the pose rig above ----------------
+ * The poses are written for a simple rig (pelvis/torso/head/shoulder/elbow/hip/knee). Each frame the rig's
+ * world rotations are copied onto the Rocketbox skeleton, after first lining up the limbs' rest directions.
+ * Helmet: "Baseball Helmet" by Microsoft (Sketchfab), CC BY 4.0. */
+const RBT = window.__MODELS.players_rb; RBT.updateMatrixWorld(true);
+const RB_TEX = {}; RBT.traverse(o => { if (o.isMesh && o.material && o.material.name.startsWith('tex_')) RB_TEX[o.material.name.slice(4)] = o.material.map; });
+const RB_MAP = [ // rig bone, Rocketbox bone, limb child pair (for rest alignment)
+  ['pelvis', 'Bip01_Pelvis'], ['torso', 'Bip01_Spine'], ['head', 'Bip01_Head'],
+  ['sh_L', 'Bip01_L_UpperArm', 'el_L', 'Bip01_L_Forearm'], ['el_L', 'Bip01_L_Forearm', 'hand_L', 'Bip01_L_Hand'], ['hand_L', 'Bip01_L_Hand', 'el_L'],
+  ['sh_R', 'Bip01_R_UpperArm', 'el_R', 'Bip01_R_Forearm'], ['el_R', 'Bip01_R_Forearm', 'hand_R', 'Bip01_R_Hand'], ['hand_R', 'Bip01_R_Hand', 'el_R'],
+  ['hip_L', 'Bip01_L_Thigh', 'kn_L', 'Bip01_L_Calf'], ['kn_L', 'Bip01_L_Calf', 'toe_L', 'Bip01_L_Toe0'], ['toe_L', 'Bip01_L_Foot', 'kn_L'],
+  ['hip_R', 'Bip01_R_Thigh', 'kn_R', 'Bip01_R_Calf'], ['kn_R', 'Bip01_R_Calf', 'toe_R', 'Bip01_R_Toe0'], ['toe_R', 'Bip01_R_Foot', 'kn_R'],
+];
+const rbBones = {}; RBT.traverse(o => { if (o.isBone) rbBones[o.name] = o; });
+const wq = o => o.getWorldQuaternion(new T.Quaternion()), wp = o => o.getWorldPosition(new T.Vector3());
+// game faces +z with the player's left at +x; check the template the same way and mirror the mapping if needed
+if (wp(rbBones.Bip01_L_Thigh).x * REST.hip_L.x < 0) for (const m of RB_MAP) for (let i = 0; i < 4; i++) if (m[i]) m[i] = m[i].replace(/_L(_|$)/, '_#$1').replace(/_R(_|$)/, '_L$1').replace(/_#/, '_R');
+const RB_SCALE = REST.hip_L.y / wp(rbBones.Bip01_L_Thigh).y; // same hip height (both stand with soles at y=0)
+// the rig's shin runs knee -> toe tip, so the Rocketbox shin is lined up knee -> toe as well
+const RB_C = {}, RB_REST = {};
+for (const [ob, rbn, oc, rc] of RB_MAP) {
+  RB_REST[rbn] = wq(rbBones[rbn]);
+  const C = new T.Quaternion();
+  if (oc && rc) C.setFromUnitVectors(wp(rbBones[rc]).sub(wp(rbBones[rbn])).normalize(), REST[oc].clone().sub(REST[ob]).normalize());
+  RB_C[rbn] = C;
+}
+for (const [ob, rbn, oc, rc] of RB_MAP) if (oc && !rc) RB_C[rbn] = RB_C[RB_MAP.find(m => m[0] === oc)[1]]; // hands/feet follow their limb
+// shoe contact points measured once on the template in its bind pose, stored in foot-bone space
+const RB_SHOE = (() => {
+  const lower = RBT.getObjectByName('rb_lower'), pos = lower.geometry.attributes.position, v = new T.Vector3(), out = {};
+  const side = n => RB_MAP.find(m => m[0] === 'toe_' + n)[1].includes('_L_') ? 'L' : 'R';
+  for (const n of ['L', 'R']) {
+    const foot = rbBones[RB_MAP.find(m => m[0] === 'toe_' + n)[1]], toe = rbBones[foot.name.replace('Foot', 'Toe0')] || foot;
+    const fx = wp(foot).x, pts = [];
+    for (let i = 0; i < pos.count; i++) { lower.getVertexPosition(i, v).applyMatrix4(lower.matrixWorld); if (Math.sign(v.x) === Math.sign(fx) && v.y < wp(foot).y + 0.05) pts.push(v.clone()); }
+    const sole = Math.min(...pts.map(q => q.y)), low = pts.filter(q => q.y < sole + 0.05);
+    const f = low.reduce((a, q) => q.z > a.z ? q : a), h = low.reduce((a, q) => q.z < a.z ? q : a);
+    out[n] = { toeBone: toe.name, toe: toe.worldToLocal(new T.Vector3(f.x, sole, f.z - 0.015)), heelBone: foot.name, heel: foot.worldToLocal(new T.Vector3(h.x, sole, h.z + 0.015)) };
+  }
+  return out;
+})();
+function cloneRb() {
+  const c = RBT.clone(true), bones = {};
+  c.traverse(n => { if (n.isBone) bones[n.name] = n; });
+  c.traverse(n => { if (n.isSkinnedMesh) { const sk = n.skeleton; n.skeleton = new T.Skeleton(sk.bones.map(b => bones[b.name]), sk.boneInverses); n.bindMatrix.copy(n.bindMatrix); } });
+  c.traverse(n => { if (n.isMesh && n.material && n.material.name.startsWith('tex_')) n.visible = false; });
+  return { scene: c, bones };
+}
+const _q = new T.Quaternion(), _q2 = new T.Quaternion(), _v = new T.Vector3();
+function syncRb(p) {
+  const rb = p.rb; if (!rb) return;
+  p.root.updateMatrixWorld(true);
+  const rootQ = wq(p.root), rootInv = rootQ.clone().invert();
+  for (const [ob, rbn] of RB_MAP) {
+    const b = rb.bones[rbn];
+    const qOld = _q.copy(rootInv).multiply(wq(p.bone[ob]));               // rig bone, in root space
+    const target = qOld.multiply(RB_C[rbn]).multiply(RB_REST[rbn]);        // aligned Rocketbox bone, root space
+    const parentW = wq(b.parent);
+    b.quaternion.copy(parentW.invert().multiply(_q2.copy(rootQ).multiply(target)));
+    if (rbn === 'Bip01_Pelvis') {                                         // hips follow the rig's hips
+      const hipMid = wp(p.bone.hip_L).add(wp(p.bone.hip_R)).multiplyScalar(0.5);
+      b.parent.worldToLocal(hipMid); b.position.copy(hipMid);
+    }
+    b.updateMatrixWorld(true);
+  }
+  // keep the shoes on the ground: the lowest shoe point sits where the rig's lowest sole is
+  if (p.rbSole) {
+    const inv = p.root.matrixWorld.clone().invert(), y = o => o.getWorldPosition(_v).applyMatrix4(inv).y;
+    const rbLow = Math.min(...p.rbSole.map(y)), rigLow = Math.min(y(p.bone.toe_L), y(p.bone.toe_R)) - REST.toe_L.y;
+    const pel = rb.bones.Bip01_Pelvis, w = pel.getWorldPosition(new T.Vector3());
+    w.add(_v.set(0, rigLow - rbLow, 0).applyQuaternion(rootQ));
+    pel.position.copy(pel.parent.worldToLocal(w)); pel.updateMatrixWorld(true);
+  }
+}
+function dressRb(p, o) {
+  const rb = cloneRb(); p.rb = rb;
+  rb.scene.scale.setScalar(RB_SCALE); p.root.add(rb.scene);
+  const kit = o.kit || 'home', v = o.variant || 'A';
+  rb.scene.traverse(n => {
+    if (/^rb_upper[AB]$/.test(n.name)) n.visible = n.name === 'rb_upper' + v;
+    if (!n.isMesh) return;
+    n.castShadow = true; n.receiveShadow = true; n.frustumCulled = false;
+    if (n.name === 'rb_helmet') { n.visible = !!o.helmet; n.material = n.material.clone(); n.material.color.set(o.accent ?? 0x1d2f63).multiplyScalar(0.55); }
+    const mn = n.material && n.material.name;
+    if (kit !== 'home' && (mn === 'rb_upper' + v || mn === 'rb_lower')) {
+      const key = (mn === 'rb_lower' ? 'lower' : 'upper' + v) + '_' + kit;
+      if (RB_TEX[key]) { n.material = n.material.clone(); n.material.map = RB_TEX[key]; }
+    }
+  });
+  // rest pose: both skeletons standing still, then move the props onto the Rocketbox bones
+  reset(p); p.root.updateMatrixWorld(true); syncRb(p);
+  const H = rb.bones.Bip01_Head, HL = rb.bones.Bip01_L_Hand, HR = rb.bones.Bip01_R_Hand, SP = rb.bones.Bip01_Spine2;
+  // cap: fit the old cap to the Rocketbox head, using the fitted helmet as the size/position reference
+  const helm = rb.scene.getObjectByName('rb_helmet');
+  const capParts = p.head.children.filter(c => c.isMesh);
+  if (o.helmet) capParts.forEach(c => { c.visible = false; });
+  else if (capParts.length) {
+    rb.scene.updateMatrixWorld(true); p.root.updateMatrixWorld(true);
+    const hb = new T.Box3().setFromObject(helm, true), cb = new T.Box3().setFromObject(capParts[0], true);
+    const g = new T.Group(); g.position.set((cb.min.x + cb.max.x) / 2, cb.max.y, (cb.min.z + cb.max.z) / 2); p.root.add(g); g.updateMatrixWorld(true);
+    capParts.forEach(c => g.attach(c));
+    g.scale.setScalar((hb.max.x - hb.min.x) * 0.84 / (cb.max.x - cb.min.x));
+    g.position.set((hb.min.x + hb.max.x) / 2, hb.max.y - 0.005, (hb.min.z + hb.max.z) / 2 - 0.01);
+    g.updateMatrixWorld(true); H.attach(g);
+  }
+  for (const c of [...p.bone.hand_L.children]) if (!c.isBone) HL.attach(c);
+  if (p.bat) SP.attach(p.bat);
+  // ball / foot anchors used by the play logic now sit on the visible body
+  const anchor = (bone, from) => { const a = new T.Object3D(); a.position.copy(bone.worldToLocal(wp(from))); bone.add(a); return a; };
+  p.hand = { L: HL, R: anchor(HR, p.bone.hand_R) };
+  // foot contact anchors: front-bottom (toe) and back-bottom (heel) of each visible shoe, fixed on the foot bones
+  const anchorAt = (name, off) => { const a = new T.Object3D(); a.position.copy(off); rb.bones[name].add(a); return a; };
+  p.tip = { L: anchorAt(RB_SHOE.L.toeBone, RB_SHOE.L.toe), R: anchorAt(RB_SHOE.R.toeBone, RB_SHOE.R.toe) };
+  const heelAnchor = s => anchorAt(RB_SHOE[s].heelBone, RB_SHOE[s].heel);
+  p.rbSole = [p.tip.L, p.tip.R, heelAnchor('L'), heelAnchor('R')];
+  syncRb(p);
 }
 function reset(p) {
   for (const k of ['L', 'R']) {
@@ -350,8 +447,9 @@ function reset(p) {
 function ground(p) {
   const d = k => -HIP_Y + L1 * Math.cos(p.hip[k].rotation.x) + L2 * Math.cos(p.hip[k].rotation.x + p.kn[k].rotation.x);
   p.pelvis.position.y = Math.max(d('L'), d('R'));
+  syncRb(p);
 }
-function place(p, pos, h) { p.root.position.set(pos.x, 0, pos.z); p.root.rotation.y = h; }
+function place(p, pos, h) { p.root.position.set(pos.x, 0, pos.z); p.root.rotation.y = h; syncRb(p); }
 
 /* poses */
 function poseReady(p, depth = 1) {
@@ -460,15 +558,15 @@ const wpos = o => { o.updateWorldMatrix(true, false); return new T.Vector3().set
 
 const HOMETEAM = { jersey: 0xf3f0e8, pants: 0xf3f0e8, accent: 0xa8232a, cap: true, glove: true, team: 'Hawks', numColor: '#a8232a', numEdge: '#13254a' };
 const fig = {
-  F1B: makePlayer({ ...HOMETEAM, number: '3' }),
-  SS: makePlayer({ ...HOMETEAM, number: '6' }),
-  '3B': makePlayer({ ...HOMETEAM, number: '5' }),
-  '2B': makePlayer({ ...HOMETEAM, number: '4' }),
-  P: makePlayer({ ...HOMETEAM, number: '1' }),
-  C: makePlayer({ ...HOMETEAM, number: '2', capColor: 0x1b1d22 }),
-  U: makePlayer({ jersey: 0x1b2434, pants: 0x5d636b, accent: 0x1b2434, stripe: 0x5d636b, button: 0x1b2434, capColor: 0x111317, cap: true }),
-  R: makePlayer({ jersey: 0xa7abb2, pants: 0xa7abb2, accent: 0x1d2f63, helmet: true, bat: true, team: 'Mariners', number: '17', numColor: '#1d2f63', numEdge: '#ffffff' }),
-  LF: makePlayer({ ...HOMETEAM }), CF: makePlayer({ ...HOMETEAM }), RF: makePlayer({ ...HOMETEAM }),
+  F1B: makePlayer({ ...HOMETEAM, number: '3', variant: 'A' }),
+  SS: makePlayer({ ...HOMETEAM, number: '6', variant: 'B' }),
+  '3B': makePlayer({ ...HOMETEAM, number: '5', variant: 'A' }),
+  '2B': makePlayer({ ...HOMETEAM, number: '4', variant: 'B' }),
+  P: makePlayer({ ...HOMETEAM, number: '1', variant: 'B' }),
+  C: makePlayer({ ...HOMETEAM, number: '2', variant: 'A', capColor: 0x1b1d22 }),
+  U: makePlayer({ kit: 'ump', variant: 'A', jersey: 0x1b2434, pants: 0x5d636b, accent: 0x1b2434, stripe: 0x5d636b, button: 0x1b2434, capColor: 0x111317, cap: true }),
+  R: makePlayer({ kit: 'away', variant: 'B', jersey: 0xa7abb2, pants: 0xa7abb2, accent: 0x1d2f63, helmet: true, bat: true, team: 'Mariners', number: '17', numColor: '#1d2f63', numEdge: '#ffffff' }),
+  LF: makePlayer({ ...HOMETEAM, variant: 'B' }), CF: makePlayer({ ...HOMETEAM, variant: 'A' }), RF: makePlayer({ ...HOMETEAM, variant: 'B' }),
 };
 const SPOT = { SS: V(9, 0, 32), '3B': V(18, 0, 24.5), '2B': V(-10.5, 0, 35), P: V(0, 0, 18.4) };
 

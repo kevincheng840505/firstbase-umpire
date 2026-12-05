@@ -38,7 +38,7 @@ gltf = es_to_iife((root / 'vendor/GLTFLoader.js').read_text(encoding='utf-8'), '
 gltf = bgu + '\n' + gltf + '\nwindow.THREE.GLTFLoader = window.__GLTF.GLTFLoader;'
 models = 'window.__GLB={' + ','.join(
     f'{name}:"' + base64.b64encode((root / f'assets/models/{name}.glb').read_bytes()).decode() + '"'
-    for name in ('players', 'stadium')) + '};'
+    for name in ('players', 'stadium', 'players_rb')) + '};'
 
 out = (tpl.replace('/*__CSS__*/', css).replace('/*__THREE__*/', three)
        .replace('/*__GLTF__*/', gltf.replace('</script', '<\\/script'))
