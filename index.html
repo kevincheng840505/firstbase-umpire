@@ -6650,14 +6650,15 @@ const RB_MAP = [ // rig bone, Rocketbox bone, limb child pair (for rest alignmen
   ['pelvis', 'Bip01_Pelvis'], ['torso', 'Bip01_Spine'], ['head', 'Bip01_Head'],
   ['sh_L', 'Bip01_L_UpperArm', 'el_L', 'Bip01_L_Forearm'], ['el_L', 'Bip01_L_Forearm', 'hand_L', 'Bip01_L_Hand'], ['hand_L', 'Bip01_L_Hand', 'el_L'],
   ['sh_R', 'Bip01_R_UpperArm', 'el_R', 'Bip01_R_Forearm'], ['el_R', 'Bip01_R_Forearm', 'hand_R', 'Bip01_R_Hand'], ['hand_R', 'Bip01_R_Hand', 'el_R'],
-  ['hip_L', 'Bip01_L_Thigh', 'kn_L', 'Bip01_L_Calf'], ['kn_L', 'Bip01_L_Calf', 'toe_L', 'Bip01_L_Foot'], ['toe_L', 'Bip01_L_Foot', 'kn_L'],
-  ['hip_R', 'Bip01_R_Thigh', 'kn_R', 'Bip01_R_Calf'], ['kn_R', 'Bip01_R_Calf', 'toe_R', 'Bip01_R_Foot'], ['toe_R', 'Bip01_R_Foot', 'kn_R'],
+  ['hip_L', 'Bip01_L_Thigh', 'kn_L', 'Bip01_L_Calf'], ['kn_L', 'Bip01_L_Calf', 'toe_L', 'Bip01_L_Toe0'], ['toe_L', 'Bip01_L_Foot', 'kn_L'],
+  ['hip_R', 'Bip01_R_Thigh', 'kn_R', 'Bip01_R_Calf'], ['kn_R', 'Bip01_R_Calf', 'toe_R', 'Bip01_R_Toe0'], ['toe_R', 'Bip01_R_Foot', 'kn_R'],
 ];
 const rbBones = {}; RBT.traverse(o => { if (o.isBone) rbBones[o.name] = o; });
 const wq = o => o.getWorldQuaternion(new T.Quaternion()), wp = o => o.getWorldPosition(new T.Vector3());
 // game faces +z with the player's left at +x; check the template the same way and mirror the mapping if needed
 if (wp(rbBones.Bip01_L_Thigh).x * REST.hip_L.x < 0) for (const m of RB_MAP) for (let i = 0; i < 4; i++) if (m[i]) m[i] = m[i].replace(/_L(_|$)/, '_#$1').replace(/_R(_|$)/, '_L$1').replace(/_#/, '_R');
-const RB_SCALE = (REST.hip_L.y - REST.toe_L.y) / (wp(rbBones.Bip01_L_Thigh).y - wp(rbBones.Bip01_L_Foot).y);
+const RB_SCALE = REST.hip_L.y / wp(rbBones.Bip01_L_Thigh).y; // same hip height (both stand with soles at y=0)
+// the rig's shin runs knee -> toe tip, so the Rocketbox shin is lined up knee -> toe as well
 const RB_C = {}, RB_REST = {};
 for (const [ob, rbn, oc, rc] of RB_MAP) {
   RB_REST[rbn] = wq(rbBones[rbn]);
@@ -6666,6 +6667,20 @@ for (const [ob, rbn, oc, rc] of RB_MAP) {
   RB_C[rbn] = C;
 }
 for (const [ob, rbn, oc, rc] of RB_MAP) if (oc && !rc) RB_C[rbn] = RB_C[RB_MAP.find(m => m[0] === oc)[1]]; // hands/feet follow their limb
+// shoe contact points measured once on the template in its bind pose, stored in foot-bone space
+const RB_SHOE = (() => {
+  const lower = RBT.getObjectByName('rb_lower'), pos = lower.geometry.attributes.position, v = new T.Vector3(), out = {};
+  const side = n => RB_MAP.find(m => m[0] === 'toe_' + n)[1].includes('_L_') ? 'L' : 'R';
+  for (const n of ['L', 'R']) {
+    const foot = rbBones[RB_MAP.find(m => m[0] === 'toe_' + n)[1]], toe = rbBones[foot.name.replace('Foot', 'Toe0')] || foot;
+    const fx = wp(foot).x, pts = [];
+    for (let i = 0; i < pos.count; i++) { lower.getVertexPosition(i, v).applyMatrix4(lower.matrixWorld); if (Math.sign(v.x) === Math.sign(fx) && v.y < wp(foot).y + 0.05) pts.push(v.clone()); }
+    const sole = Math.min(...pts.map(q => q.y)), low = pts.filter(q => q.y < sole + 0.05);
+    const f = low.reduce((a, q) => q.z > a.z ? q : a), h = low.reduce((a, q) => q.z < a.z ? q : a);
+    out[n] = { toeBone: toe.name, toe: toe.worldToLocal(new T.Vector3(f.x, sole, f.z - 0.015)), heelBone: foot.name, heel: foot.worldToLocal(new T.Vector3(h.x, sole, h.z + 0.015)) };
+  }
+  return out;
+})();
 function cloneRb() {
   const c = RBT.clone(true), bones = {};
   c.traverse(n => { if (n.isBone) bones[n.name] = n; });
@@ -6689,6 +6704,14 @@ function syncRb(p) {
       b.parent.worldToLocal(hipMid); b.position.copy(hipMid);
     }
     b.updateMatrixWorld(true);
+  }
+  // keep the shoes on the ground: the lowest shoe point sits where the rig's lowest sole is
+  if (p.rbSole) {
+    const inv = p.root.matrixWorld.clone().invert(), y = o => o.getWorldPosition(_v).applyMatrix4(inv).y;
+    const rbLow = Math.min(...p.rbSole.map(y)), rigLow = Math.min(y(p.bone.toe_L), y(p.bone.toe_R)) - REST.toe_L.y;
+    const pel = rb.bones.Bip01_Pelvis, w = pel.getWorldPosition(new T.Vector3());
+    w.add(_v.set(0, rigLow - rbLow, 0).applyQuaternion(rootQ));
+    pel.position.copy(pel.parent.worldToLocal(w)); pel.updateMatrixWorld(true);
   }
 }
 function dressRb(p, o) {
@@ -6727,7 +6750,12 @@ function dressRb(p, o) {
   // ball / foot anchors used by the play logic now sit on the visible body
   const anchor = (bone, from) => { const a = new T.Object3D(); a.position.copy(bone.worldToLocal(wp(from))); bone.add(a); return a; };
   p.hand = { L: HL, R: anchor(HR, p.bone.hand_R) };
-  p.tip = { L: anchor(rb.bones.Bip01_L_Toe0 || rb.bones.Bip01_L_Foot, p.bone.toe_L), R: anchor(rb.bones.Bip01_R_Toe0 || rb.bones.Bip01_R_Foot, p.bone.toe_R) };
+  // foot contact anchors: front-bottom (toe) and back-bottom (heel) of each visible shoe, fixed on the foot bones
+  const anchorAt = (name, off) => { const a = new T.Object3D(); a.position.copy(off); rb.bones[name].add(a); return a; };
+  p.tip = { L: anchorAt(RB_SHOE.L.toeBone, RB_SHOE.L.toe), R: anchorAt(RB_SHOE.R.toeBone, RB_SHOE.R.toe) };
+  const heelAnchor = s => anchorAt(RB_SHOE[s].heelBone, RB_SHOE[s].heel);
+  p.rbSole = [p.tip.L, p.tip.R, heelAnchor('L'), heelAnchor('R')];
+  syncRb(p);
 }
 function reset(p) {
   for (const k of ['L', 'R']) {
