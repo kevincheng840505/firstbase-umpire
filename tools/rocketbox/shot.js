@@ -7,8 +7,8 @@ const fs = require('fs');
   pg.on('pageerror', e => console.log('PAGEERR', e.message));
   await pg.goto('file:///home/user/firstbase-umpire/index.html');
   await pg.waitForFunction(() => window.__fbu, null, { timeout: 120000 });
-  const glb = fs.readFileSync('/home/user/work/out/rb_player.glb').toString('base64');
   const cfg = JSON.parse(process.argv[2] || '{}');
+  const glb = fs.readFileSync(cfg.glb || '/home/user/work/out/rb_player.glb').toString('base64');
   if (cfg.tex) cfg.texData = 'data:image/jpeg;base64,' + fs.readFileSync(cfg.tex).toString('base64');
   await pg.evaluate(async ({ glb, cfg }) => {
     const F = window.__fbu; F.startGame(); F.makePlay(cfg.play ?? 3, true, cfg.kind ?? 'normal');

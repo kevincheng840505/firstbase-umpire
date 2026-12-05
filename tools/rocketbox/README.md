@@ -10,3 +10,8 @@ Not wired into the game yet.
 4. `python3 bake.py ...` paints the uniform colours (folds come from the normal map).
 5. `python rb_export.py -- m_run_fast_01 m_idle_neutral_01` retargets clips (world-space copy, rest poses differ between files) and writes rb_player.glb.
 6. `node shot.js '{...}'` swaps the runner in the built game for screenshots.
+
+## v5 (rb_export2.py)
+Base character Pilot_Male_03 (short-sleeve shirt + slacks); the pilot cap shells are deleted.
+Helmet: "Baseball Helmet" by Microsoft on Sketchfab, CC BY 4.0 (credit required) — STL supplied by Kevin,
+rotated 50° about X, decimated to ~6k tris and parented to Bip01 Head. Not committed; pass its path in helmet.stl.
