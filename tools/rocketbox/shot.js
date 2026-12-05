@@ -27,7 +27,7 @@ const fs = require('fs');
     const old = []; R.root.traverse(o => { if (o.isMesh) old.push(o); });
     const MP = window.__MODELS.players; MP.updateMatrixWorld(true);
     const hwNames = cfg.helmet === false ? ['cap', 'brim', 'button'] : ['helmet', 'helmetbrim', 'earflap'];
-    const hw = hwNames.map(n => MP.getObjectByName(n)).filter(Boolean);
+    const hw = cfg.noOldHw ? [] : hwNames.map(n => MP.getObjectByName(n)).filter(Boolean);
     let oldHeadBone; MP.traverse(o => { if (o.isSkinnedMesh && !oldHeadBone) oldHeadBone = o.skeleton.bones.find(b => b.name === 'head'); });
     if (cfg.hideCountdown !== false) document.querySelectorAll('#countdown').forEach(e => e.style.display = 'none');
     old.forEach(o => o.visible = false);
