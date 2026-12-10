@@ -16,7 +16,7 @@ public class PlayModel
     public PlayKind kind; public Scenario.Thrower th; public Call call;
     public bool pulled, low; public float delta, v, throwV, view;
     public float tB, tK, tR, tP, tS, tHit, tPitch, tStart, tFreeze, tField = -0.52f;
-    Vector3 release, target, fieldPt, pitchPt, dropV, dirT;
+    Vector3 keyPt, release, target, fieldPt, pitchPt, dropV, dirT;
     Vector3 anchor0, anchor1, f1Start, f1Ready, tagRoot, contact, rootTR, S;
     float hT, hReady, hTag, hCatch, D, rStop; bool ready; float lastT = -99;
     Vector3 u0, u1, uLookF, uLook; float uFov;   // umpire
@@ -95,6 +95,7 @@ public class PlayModel
         }
         Pose(tB); target = F.glove.position;
         dropV = M.Flat(target - release).normalized * 2f + FOUL * Random.Range(-0.8f, 0.8f);
+        Pose(tK); keyPt = kind == PlayKind.Jump ? F.tip[1].position : kind == PlayKind.Tag ? F.glove.position : target;
         UmpireSpots();
         dust.Clear(); trail.Clear();
         ready = true;
@@ -304,9 +305,17 @@ public class PlayModel
         var home = M.Y(sc.home, 0.9f);
         Vector3 look = t < tHit ? home : t < tField ? Vector3.Lerp(home, uLookF, M.Ease((t - tHit) / (tField - tHit)))
             : Vector3.Lerp(uLookF, uLook, M.Ease((t - tField) / Mathf.Max(0.2f, tRel - 0.3f - tField)));
+        if (cam.aspect < 1) look = Vector3.Lerp(look, Bag, 0.55f * M.Ease((t - tField) / 0.6f));   // a phone is narrow: keep bag and runner in the middle
         Set(cam, pos, look, Mathf.Lerp(52, uFov, M.Ease((t - tField) / 0.6f)));
     }
-    public void ReplayCam(Camera cam) => Set(cam, M.Y(Bag + FOUL * 3.6f + uH * 1.3f, 1.1f), M.Y(Bag + u2 * 0.35f, 0.6f), 42);
+    public void ReplayCam(Camera cam) => Set(cam, M.Y(Bag + FOUL * 4.6f + uH * 1.6f, 1.5f), M.Y(Bag + u2 * 0.4f, cam.aspect > 1 ? 0.42f : 0.7f), cam.aspect > 1 ? 44 : 42);   // landscape: the bag clears the panel
+    /// <summary>Replay close-ups: the glove (or the landing foot), and the runner's foot on the bag.</summary>
+    public void InsetCams(Camera a, Camera b)
+    {
+        var side = M.Perp(dirT); if (Vector3.Dot(side, FOUL) > 0) side = -side;
+        a.transform.position = keyPt + side * 1.5f + dirT * 0.5f + Vector3.up * 0.55f; a.transform.LookAt(keyPt);
+        b.transform.position = M.Y(CONTACT + FOUL * 1.1f + uH * 0.25f, 0.3f); b.transform.LookAt(M.Y(Bag, 0.06f));
+    }
 
     public static void Set(Camera cam, Vector3 pos, Vector3 look, float fov)
     {

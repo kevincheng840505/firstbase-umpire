@@ -23,9 +23,9 @@ public static class ProjectBuilder
         Directory.CreateDirectory(Gen); Directory.CreateDirectory("Assets/Scenes"); mats.Clear();
         ConfigureProject();
         MakeTextures();
-        var font = MakeFont();
+        var fonts = new[] { MakeFont("Regular", 4), MakeFont("Bold", 6), MakeFont("Black", 7) }; AssetDatabase.DeleteAsset(Gen + "GameFont.asset");
         var sc = MakeScenario();
-        MakeScene(sc, font);
+        MakeScene(sc, fonts);
         AssetDatabase.SaveAssets();
         Debug.Log("UMP setup done");
     }
@@ -144,7 +144,7 @@ public static class ProjectBuilder
         Pixels("crowd.png", 512, 256, (x, y) =>
         {
             int cx = x / 5, cy = y / 9, fx = x % 5, fy = y % 9; var s = seat[cx % 104, cy % 30];
-            if (fy < 2) return Hex(0x3a414c); if (s.a > 0 && fx < 4) return fy > 6 && fx > 0 && fx < 3 ? Hex(0xc99a78) : fy <= 6 ? s : Hex(0x2b313a); return Hex(0x2b313a);
+            if (fy < 2) return Hex(0x566070); if (s.a > 0 && fx < 4) return fy > 6 && fx > 0 && fx < 3 ? Hex(0xc99a78) : fy <= 6 ? s : Hex(0x474f5c); return Hex(0x474f5c);
         }, i => { i.maxTextureSize = 512; });
 
         if (!AssetDatabase.LoadAssetAtPath<Cubemap>(Gen + "sky_reflection.asset"))
@@ -176,22 +176,22 @@ public static class ProjectBuilder
     }
 
     /* ---------------- font: only the characters the game uses are baked ---------------- */
-    static TMP_FontAsset MakeFont()
+    static TMP_FontAsset MakeFont(string weight, int instance)   // instance: the named weight inside the variable font
     {
-        const string path = Gen + "GameFont.asset", src = "C:/Windows/Fonts/NotoSansTC-VF.ttf";
+        string path = Gen + "Noto" + weight + ".asset"; const string src = "C:/Windows/Fonts/NotoSansTC-VF.ttf";
         var chars = new HashSet<char>(); for (char c = ' '; c <= '~'; c++) chars.Add(c);
+        foreach (var c in "已複製成績！無法") chars.Add(c);
         foreach (var f in Directory.GetFiles("Assets/Scripts", "*.cs")) foreach (var c in File.ReadAllText(f)) if (c > 127) chars.Add(c);
         var old = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(path);
         if (old && (chars.All(c => old.HasCharacter(c)) || !File.Exists(src))) return old;
         AssetDatabase.DeleteAsset(path);
-        var fa = TMP_FontAsset.CreateFontAsset(src, 0, 64, 7, GlyphRenderMode.SDFAA, 2048, 1024);
-        fa.name = "GameFont"; fa.TryAddCharacters(new string(chars.ToArray()), out string missing);
+        var fa = TMP_FontAsset.CreateFontAsset(src, instance << 16, 46, 6, GlyphRenderMode.SDFAA, 2048, 1024);
+        fa.name = "Noto" + weight; fa.italicStyle = 24; Debug.Log("UMP font face " + fa.faceInfo.familyName + " / " + fa.faceInfo.styleName); fa.TryAddCharacters(new string(chars.ToArray()), out string missing);
         if (!string.IsNullOrEmpty(missing)) Debug.Log("UMP font has no glyph for: " + string.Join(" ", missing.Select(c => ((int)c).ToString("x4"))));
         fa.atlasPopulationMode = AtlasPopulationMode.Static;
         AssetDatabase.CreateAsset(fa, path);
-        fa.atlasTexture.name = "GameFont Atlas"; fa.material.name = "GameFont Material";
+        fa.atlasTexture.name = weight + " Atlas"; fa.material.name = weight + " Material";
         fa.material.shader = Shader.Find("TextMeshPro/Mobile/Distance Field");
-        fa.material.SetFloat("_FaceDilate", 0.28f);   // the variable font's default weight is thin
         AssetDatabase.AddObjectToAsset(fa.atlasTexture, fa); AssetDatabase.AddObjectToAsset(fa.material, fa);
         EditorUtility.SetDirty(fa); AssetDatabase.SaveAssets();
         Debug.Log($"UMP font {fa.characterTable.Count} characters"); return fa;
@@ -253,9 +253,9 @@ public static class ProjectBuilder
             case "track": return Mat("track", Hex(0x96593a), 0.05f);
             case "rubber": return Mat("rubber", Hex(0xf0ece2), 0.3f);
             case "board": return Mat("board", Hex(0x0e1114), 0.4f);
-            case "lamp": { var m = Mat("lamp", Color.white); m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", new Color(1, 0.92f, 0.72f) * 1.6f); return m; }
-            case "screen": { var m = Mat("screen", Hex(0x1f3a50), 0.6f); m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", new Color(0.12f, 0.4f, 0.75f) * 0.8f); return m; }
-            case "crowd": { var m = Mat("crowd", new Color(0.7f, 0.7f, 0.7f), 0.05f, 0, Gen + "crowd.png", null, true); m.EnableKeyword("_EMISSION"); m.SetTexture("_EmissionMap", T(Gen + "crowd.png")); m.SetColor("_EmissionColor", Color.white * 0.42f); return m; }
+            case "lamp": { var m = Mat("lamp", Color.white); m.EnableKeyword("_EMISSION"); m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeDirectEmission; m.SetColor("_EmissionColor", new Color(1, 0.92f, 0.72f) * 1.6f); return m; }
+            case "screen": { var m = Mat("screen", Hex(0x1f3a50), 0.6f); m.EnableKeyword("_EMISSION"); m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeDirectEmission; m.SetColor("_EmissionColor", new Color(0.12f, 0.4f, 0.75f) * 0.8f); return m; }
+            case "crowd": { var m = Mat("crowd", new Color(0.7f, 0.7f, 0.7f), 0.05f, 0, Gen + "crowd.png", null, true); m.EnableKeyword("_EMISSION"); m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeDirectEmission; m.SetTexture("_EmissionMap", T(Gen + "crowd.png")); m.SetColor("_EmissionColor", Color.white * 0.5f); return m; }
             case "net": { var m = Mat("net", new Color(0.1f, 0.1f, 0.1f, 0.22f), 0.1f, 0, null, null, true); Transparent(m); return m; }
             default: Debug.LogWarning("UMP stadium material? " + n); return Mat("other", Color.grey);
         }
@@ -397,7 +397,7 @@ public static class ProjectBuilder
         var r = g.GetComponent<MeshRenderer>(); r.sharedMaterial = m; r.shadowCastingMode = ShadowCastingMode.Off; g.isStatic = true; return g;
     }
 
-    static void MakeScene(Scenario sc, TMP_FontAsset font)
+    static void MakeScene(Scenario sc, TMP_FontAsset[] fonts)
     {
         var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
         GameObject Load(string n) => AssetDatabase.LoadAssetAtPath<GameObject>(Models + n + ".glb");
@@ -423,8 +423,8 @@ public static class ProjectBuilder
         RenderSettings.sun = sun; RenderSettings.ambientMode = AmbientMode.Trilight; RenderSettings.ambientSkyColor = new Color(0.50f, 0.60f, 0.74f); RenderSettings.ambientEquatorColor = new Color(0.45f, 0.47f, 0.44f); RenderSettings.ambientGroundColor = new Color(0.26f, 0.25f, 0.17f);
         RenderSettings.defaultReflectionMode = DefaultReflectionMode.Custom; RenderSettings.customReflectionTexture = AssetDatabase.LoadAssetAtPath<Cubemap>(Gen + "sky_reflection.asset"); RenderSettings.reflectionIntensity = 0.6f;
         RenderSettings.fog = true; RenderSettings.fogMode = FogMode.Linear; RenderSettings.fogColor = Hex(0xc3d6e4); RenderSettings.fogStartDistance = 90; RenderSettings.fogEndDistance = 330;
-        string skyPath = Gen + "m_sky.mat"; var sky = AssetDatabase.LoadAssetAtPath<Material>(skyPath); if (!sky) { sky = new Material(Shader.Find("Skybox/Procedural")); AssetDatabase.CreateAsset(sky, skyPath); }
-        sky.SetFloat("_SunDisk", 1); sky.SetFloat("_SunSize", 0.03f); sky.SetFloat("_AtmosphereThickness", 0.75f); sky.SetColor("_SkyTint", new Color(0.46f, 0.52f, 0.6f)); sky.SetColor("_GroundColor", Hex(0xc3d6e4)); sky.SetFloat("_Exposure", 1.5f); RenderSettings.skybox = sky;
+        string skyPath = Gen + "m_sky.mat"; var sky = AssetDatabase.LoadAssetAtPath<Material>(skyPath); if (!sky) { sky = new Material(Shader.Find("Umpire/SkyGradient")); AssetDatabase.CreateAsset(sky, skyPath); }
+        sky.shader = Shader.Find("Umpire/SkyGradient"); sky.SetColor("_Top", Hex(0x3f93ea)); sky.SetColor("_Horizon", Hex(0xc8e4fa)); RenderSettings.skybox = sky;
 
         string vpPath = Gen + "post.asset"; var vp = AssetDatabase.LoadAssetAtPath<VolumeProfile>(vpPath);
         if (vp) { AssetDatabase.DeleteAsset(vpPath); vp = null; }
@@ -440,6 +440,12 @@ public static class ProjectBuilder
 
         var camGo = new GameObject("Main Camera", typeof(Camera), typeof(AudioListener)); camGo.tag = "MainCamera"; var cam = camGo.GetComponent<Camera>(); cam.nearClipPlane = 0.1f; cam.farClipPlane = 400; cam.clearFlags = CameraClearFlags.Skybox;
         var cd = cam.GetUniversalAdditionalCameraData(); cd.renderPostProcessing = true; cd.dithering = true;
+
+        Camera Inset(string n)
+        {
+            var c = new GameObject(n).AddComponent<Camera>(); c.nearClipPlane = 0.05f; c.farClipPlane = 250; c.fieldOfView = 30; c.depth = n == "CamA" ? 1 : 2; c.enabled = false;
+            var d = c.GetUniversalAdditionalCameraData(); d.renderPostProcessing = true; d.renderShadows = false; return c;
+        }
 
         // players
         var group = new GameObject("Players").transform; var props = UnityEngine.Object.Instantiate(Load("players")); var body = Load("players_rb");
@@ -464,7 +470,7 @@ public static class ProjectBuilder
         var col = ps.colorOverLifetime; col.enabled = true; var gr = new Gradient(); gr.SetKeys(new[] { new GradientColorKey(Color.white, 0), new GradientColorKey(Color.white, 1) }, new[] { new GradientAlphaKey(1, 0), new GradientAlphaKey(0, 1) }); col.color = gr; var size = ps.sizeOverLifetime; size.enabled = true; size.size = new ParticleSystem.MinMaxCurve(1, AnimationCurve.Linear(0, 0.5f, 1, 1.8f));
         var dm = Unlit("dust", Color.white); dm.shader = Shader.Find("Universal Render Pipeline/Particles/Unlit"); dm.SetTexture("_BaseMap", T(Gen + "dust.png")); Transparent(dm); var pr = dg.GetComponent<ParticleSystemRenderer>(); pr.sharedMaterial = dm; pr.shadowCastingMode = ShadowCastingMode.Off;
 
-        var gf = new GameObject("Game").AddComponent<GameFlow>(); gf.scenario = sc; gf.cam = cam; gf.players = rigs; gf.ball = ball; gf.trail = trail; gf.dust = ps; gf.font = font;
+        var gf = new GameObject("Game").AddComponent<GameFlow>(); gf.scenario = sc; gf.cam = cam; gf.players = rigs; gf.ball = ball; gf.trail = trail; gf.dust = ps; gf.fontRegular = fonts[0]; gf.fontBold = fonts[1]; gf.fontBlack = fonts[2]; gf.camA = Inset("CamA"); gf.camB = Inset("CamB");
         EditorSceneManager.MarkSceneDirty(scene); EditorSceneManager.SaveScene(scene, ScenePath);
         EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
     }

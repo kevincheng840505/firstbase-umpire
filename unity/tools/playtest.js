@@ -20,7 +20,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   for (let i = 0; i < 600 && !(await ev('window.umpReady')); i++) await sleep(100);
   console.log('ready ms', await ev('window.umpReady'), 'gpu', await ev(`(()=>{const g=document.createElement('canvas').getContext('webgl2'),e=g.getExtension('WEBGL_debug_renderer_info');return g.getParameter(e.UNMASKED_RENDERER_WEBGL)})()`));
   await ev(`(()=>{window.F={};let l=performance.now();(function f(){const n=performance.now(),s=(window.umpStat||'x').split(' ')[0];(F[s]=F[s]||[]).push(n-l);l=n;requestAnimationFrame(f)})()})()`);
-  await sleep(3000); await shot('title');
+  await sleep(3000); await shot('title'); const ck = async (x, y) => { for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); await sleep(500); };
+  const u = W < H ? W / Math.min(480, Math.max(320, W)) : Math.max(Math.min(H / 640, W / 900), .8); await ck(W - 30 * u, 29 * u); await shot('help'); await ck(W / 2, H / 2 + (540 / 2 - 46) * Math.min(u, H / 560)); await shot('help_closed'); await ck(W - 68 * u, 29 * u); await shot('muted'); await ck(W - 68 * u, 29 * u);
   const st = async () => (await ev('window.umpStat') || '').split(' ')[0];
   const until = async (s, ms = 20000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const x = await st(); if (x === s) return true; await sleep(40); } console.log('timeout waiting', s, 'at', await ev('umpStat')); return false; };
   await key(' ', 'Space', 32);
@@ -33,7 +34,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     else if (i % 2) await key('ArrowRight', 'ArrowRight', 39); else await key('a', 'KeyA', 65);
     await sleep(500); if (i === 0 || i === 3) await shot('result' + i);
     console.log('play', i + 1, await ev('umpStat'));
-    if (i === 2) { await until('Replay'); await sleep(2800); await shot('replay'); }
+    if (i === 2 || i === 4) { await until('Replay'); await sleep(i === 2 ? 2400 : 5000); await shot('replay' + (i === 2 ? '' : 2)); }
     await sleep(700); await key(' ', 'Space', 32);
   }
   await sleep(1500); await shot('summary'); console.log('end', await ev('umpStat'));
