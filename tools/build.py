@@ -2,6 +2,8 @@
 """Bundle src/ + vendor/three into a single self-contained index.html (works offline / from file://)."""
 import base64, pathlib, re
 
+from trim_glb import trim
+
 root = pathlib.Path(__file__).resolve().parent.parent
 tpl = (root / 'src/template.html').read_text(encoding='utf-8')
 css = (root / 'src/style.css').read_text(encoding='utf-8')
@@ -36,8 +38,18 @@ def es_to_iife(src, ns):
 bgu = es_to_iife((root / 'vendor/BufferGeometryUtils.js').read_text(encoding='utf-8'), '__BGU')
 gltf = es_to_iife((root / 'vendor/GLTFLoader.js').read_text(encoding='utf-8'), '__GLTF')
 gltf = bgu + '\n' + gltf + '\nwindow.THREE.GLTFLoader = window.__GLTF.GLTFLoader;'
+# players.glb still holds the old MakeHuman athletes; the Rocketbox players replaced them, so most of it is never
+# drawn. Left out of the bundle:
+DROP = {'players': {'athlete_body', 'athlete_hair', 'decal_back', 'decal_chest', 'tex_skin_african', 'tex_skin_asian'}}
+
+
+def model_bytes(name):
+    data = (root / f'assets/models/{name}.glb').read_bytes()
+    return trim(data, DROP[name]) if name in DROP else data
+
+
 models = 'window.__GLB={' + ','.join(
-    f'{name}:"' + base64.b64encode((root / f'assets/models/{name}.glb').read_bytes()).decode() + '"'
+    f'{name}:"' + base64.b64encode(model_bytes(name)).decode() + '"'
     for name in ('players', 'stadium', 'players_rb')) + '};'
 
 out = (tpl.replace('/*__CSS__*/', css).replace('/*__THREE__*/', three)
