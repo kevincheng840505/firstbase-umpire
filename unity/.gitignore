@@ -1,0 +1,21 @@
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Mm]emoryCaptures/
+/.vs/
+/.idea/
+/.utmp/
+*.csproj
+*.sln
+*.slnx
+*.user
+
+/[Dd]ata/
+
+# Mixamo source clips may not be redistributed as files; the baked result is Assets/Generated/Motions.asset
+/Assets/Mixamo/
+/Assets/Mixamo.meta
