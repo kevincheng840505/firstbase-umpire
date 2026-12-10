@@ -40,7 +40,8 @@ gltf = es_to_iife((root / 'vendor/GLTFLoader.js').read_text(encoding='utf-8'), '
 gltf = bgu + '\n' + gltf + '\nwindow.THREE.GLTFLoader = window.__GLTF.GLTFLoader;'
 # players.glb still holds the old MakeHuman athletes; the Rocketbox players replaced them, so most of it is never
 # drawn. Left out of the bundle:
-DROP = {'players': {'athlete_body', 'athlete_hair', 'decal_back', 'decal_chest', 'tex_skin_african', 'tex_skin_asian'}}
+DROP = {'players': {'athlete_body', 'athlete_hair', 'athlete_jersey', 'athlete_pants', 'belt', 'decal_back', 'decal_chest',
+                    'tex_jersey_mask', 'tex_pants_mask', 'tex_skin_african', 'tex_skin_asian'}}
 
 
 def model_bytes(name):

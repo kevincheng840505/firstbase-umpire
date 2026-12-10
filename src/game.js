@@ -218,8 +218,8 @@ const MODELS = window.__MODELS;
   l.position.copy(B1).addScaledVector(RUN, len / 2 - 14); l.position.y = 0.003; l.rotation.y = heading(RUN); scene.add(l);
 }
 
-/* ---------------- players ---------------- */
-/* ---------------- players: photo-textured MakeHuman (CC0) athletes, assembled in Blender ---------------- */
+/* ---------------- players: props (cap, glove, bat, ball) and the pose rig's rest joints, from players.glb ----------------
+ * The athletes you see are the Rocketbox models below; build.py leaves the old MakeHuman bodies out of the bundle. */
 const mat = (c, r = 0.8) => new T.MeshStandardMaterial({ color: c, roughness: r });
 const PART = {}, SKIN = [];
 MODELS.players.updateMatrixWorld(true);
@@ -232,41 +232,7 @@ const BONE_PARENT = { pelvis: null, torso: 'pelvis', head: 'torso',
   hip_L: 'pelvis', kn_L: 'hip_L', toe_L: 'kn_L', hip_R: 'pelvis', kn_R: 'hip_R', toe_R: 'kn_R' };
 const L1 = REST.hip_L.y - REST.kn_L.y, L2 = REST.kn_L.y, HIP_Y = REST.hip_L.y - REST.pelvis.y;
 const srcMap = n => { const m = SKIN.find(o => o.name === n) || PART[n]; return m && m.material.map; };
-const SKIN_MAPS = [srcMap('athlete_body'), srcMap('tex_skin_asian'), srcMap('tex_skin_african')];
-const imgData = (tex, w, h) => {
-  const c = document.createElement('canvas'); c.width = w; c.height = h;
-  const g = c.getContext('2d'); g.drawImage(tex.image, 0, 0, w, h); return g.getImageData(0, 0, w, h);
-};
-const FAB = {};
-for (const k of ['jersey', 'pants']) {
-  const lum = srcMap('athlete_' + k), mask = srcMap('tex_' + k + '_mask');
-  FAB[k] = { lum: imgData(lum, 1024, 1024), mask: imgData(mask, 1024, 1024) };
-}
-const rgb = c => [(c >> 16 & 255), (c >> 8 & 255), (c & 255)];
-const fabCache = {};
-function fabric(kind, base, trim, button) {
-  const key = [kind, base, trim, button].join();
-  if (fabCache[key]) return fabCache[key];
-  const { lum, mask } = FAB[kind];
-  const c = document.createElement('canvas'); c.width = c.height = 1024;
-  const g = c.getContext('2d'); const out = g.createImageData(1024, 1024);
-  const B0 = rgb(base), T0 = rgb(trim), U0 = rgb(button);
-  for (let i = 0; i < out.data.length; i += 4) {
-    const L = lum.data[i] / 255, m = mask.data[i] / 255, bt = mask.data[i + 1] / 255;
-    for (let k = 0; k < 3; k++) {
-      let v = B0[k] * (1 - m) + T0[k] * m;
-      v = v * (1 - bt) + U0[k] * bt;
-      out.data[i + k] = v * (bt > 0.5 ? 1 : L);
-    }
-    out.data[i + 3] = 255;
-  }
-  g.putImageData(out, 0, 0);
-  const tx = new T.CanvasTexture(c); tx.colorSpace = T.SRGBColorSpace; tx.flipY = false; tx.anisotropy = 4;
-  return (fabCache[key] = tx);
-}
-const cloth = (map, r = 0.9) => new T.MeshPhysicalMaterial({ map, roughness: r, sheen: 0.6, sheenRoughness: 0.7, sheenColor: 0xffffff });
 const SHARED = {
-  belt: new T.MeshStandardMaterial({ color: 0x151515, roughness: 0.35 }),
   shoe: new T.MeshStandardMaterial({ map: srcMap('athlete_shoe'), color: 0x3a3a3c, roughness: 0.45 }),
   eyes: new T.MeshStandardMaterial({ map: srcMap('athlete_eyes'), roughness: 0.08 }),
   brow: new T.MeshStandardMaterial({ map: srcMap('athlete_brow'), color: 0x2a1f18, roughness: 0.9, transparent: true, alphaTest: 0.05, depthWrite: false }),
@@ -274,12 +240,6 @@ const SHARED = {
   lace: mat(0x3a2412, 0.7), bat: new T.MeshStandardMaterial({ color: 0xd2ae74, roughness: 0.35 }),
   glove: new T.MeshStandardMaterial({ color: 0x7b4a24, roughness: 0.45 }),
 };
-const HAIR = [0x17120e, 0x2a1d14, 0x0c0a09, 0x3b2a1c];
-function decalTex(draw, w, h) {
-  const c = document.createElement('canvas'); c.width = w; c.height = h;
-  const g = c.getContext('2d'); draw(g, w, h);
-  const tx = new T.CanvasTexture(c); tx.colorSpace = T.SRGBColorSpace; tx.flipY = false; tx.anisotropy = 4; return tx;
-}
 function makePlayer(o) {
   const capMat = new T.MeshPhysicalMaterial({ color: o.capColor ?? o.accent, roughness: 0.85, sheen: 0.5, sheenRoughness: 0.6, sheenColor: 0xffffff });
   const helmetMat = new T.MeshPhysicalMaterial({ color: o.accent, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.08 });
@@ -618,16 +578,16 @@ function poseSwing(p, u) { // batter: u<0 load, 0 contact, >0 follow through
 }
 const wpos = o => { o.updateWorldMatrix(true, false); return new T.Vector3().setFromMatrixPosition(o.matrixWorld); };
 
-const HOMETEAM = { jersey: 0xf3f0e8, pants: 0xf3f0e8, accent: 0xa8232a, cap: true, glove: true, team: 'Hawks', numColor: '#a8232a', numEdge: '#13254a' };
+const HOMETEAM = { accent: 0xa8232a, cap: true, glove: true };
 const fig = {
-  F1B: makePlayer({ ...HOMETEAM, number: '3', variant: 'A' }),
-  SS: makePlayer({ ...HOMETEAM, number: '6', variant: 'B' }),
-  '3B': makePlayer({ ...HOMETEAM, number: '5', variant: 'A' }),
-  '2B': makePlayer({ ...HOMETEAM, number: '4', variant: 'B' }),
-  P: makePlayer({ ...HOMETEAM, number: '1', variant: 'B' }),
-  C: makePlayer({ ...HOMETEAM, number: '2', variant: 'A', capColor: 0x1b1d22 }),
-  U: makePlayer({ kit: 'ump', variant: 'A', jersey: 0x1b2434, pants: 0x5d636b, accent: 0x1b2434, stripe: 0x5d636b, button: 0x1b2434, capColor: 0x111317, cap: true }),
-  R: makePlayer({ kit: 'away', variant: 'B', jersey: 0xa7abb2, pants: 0xa7abb2, accent: 0x1d2f63, helmet: true, bat: true, team: 'Mariners', number: '17', numColor: '#1d2f63', numEdge: '#ffffff' }),
+  F1B: makePlayer({ ...HOMETEAM, variant: 'A' }),
+  SS: makePlayer({ ...HOMETEAM, variant: 'B' }),
+  '3B': makePlayer({ ...HOMETEAM, variant: 'A' }),
+  '2B': makePlayer({ ...HOMETEAM, variant: 'B' }),
+  P: makePlayer({ ...HOMETEAM, variant: 'B' }),
+  C: makePlayer({ ...HOMETEAM, variant: 'A', capColor: 0x1b1d22 }),
+  U: makePlayer({ kit: 'ump', variant: 'A', accent: 0x1b2434, capColor: 0x111317, cap: true }),
+  R: makePlayer({ kit: 'away', variant: 'B', accent: 0x1d2f63, helmet: true, bat: true }),
   LF: makePlayer({ ...HOMETEAM, variant: 'B' }), CF: makePlayer({ ...HOMETEAM, variant: 'A' }), RF: makePlayer({ ...HOMETEAM, variant: 'B' }),
 };
 const SPOT = { SS: V(9, 0, 32), '3B': V(18, 0, 24.5), '2B': V(-10.5, 0, 35), P: V(0, 0, 18.4) };
