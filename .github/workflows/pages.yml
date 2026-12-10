@@ -1,0 +1,48 @@
+# 把網站發到 GitHub Pages：網頁版（main）＋ Unity 版（unity-build 分支的建置輸出）。
+# main 上不追蹤 play/Build（19 MB），部署時才把兩個分支組裝起來。
+# Pages 的 Build and deployment 要設成 GitHub Actions，workflow 才會接手。
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+      - name: Checkout the Unity Web build
+        uses: actions/checkout@v4
+        with:
+          ref: unity-build
+          path: unity-build
+      - name: Assemble the site
+        run: |
+          mkdir -p play/Build
+          cp unity-build/Build/* play/Build/
+          rm -rf unity-build
+          ls -lh play/Build/
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -7569,6 +7569,12 @@ sndBtn.onclick = () => {
 paintSound();
 window.addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
+  // Space/Enter on a focused button must activate that button (e.g. SAFE/OUT,
+  // sound, help), not the global shortcut: otherwise keyboard users can never
+  // press the button they tabbed to. Arrow/A/L are not button keys, so they
+  // still work as game shortcuts even with a button focused.
+  const onButton = e.target && e.target.closest && e.target.closest('button');
+  if (onButton && (k === ' ' || k === 'enter')) return;
   if (state === 'decide' && (k === 'arrowleft' || k === 'a')) decide('SAFE');
   else if (state === 'decide' && (k === 'arrowright' || k === 'l')) decide('OUT');
   else if (k === ' ' || k === 'enter') {

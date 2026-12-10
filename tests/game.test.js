@@ -139,6 +139,29 @@ test('a ten-ball game, start to summary and again', () => {
   assert.equal(w.$('stScore').textContent, '0');
 });
 
+describe('keyboard on a focused button', () => {
+  beforeEach(() => { F.startGame(); });
+  test('Space/Enter on a focused SAFE/OUT button is not swallowed by the global shortcut', () => {
+    w.runUntil(() => F.state === 'decide');
+    const btn = w.$('btnSafe');
+    btn.closest = () => btn;   // the stub element stands in for a focused <button>
+    w.key(' ', btn);
+    assert.equal(F.state, 'decide', 'Space must reach the button, not the shortcut');
+    assert.equal(F.results.length, 0);
+    w.key('Enter', btn);
+    assert.equal(F.state, 'decide');
+    assert.equal(F.results.length, 0);
+    btn.onclick();   // the browser's own button activation, which the handler must not block
+    assert.equal(F.state, 'result'); assert.equal(F.results.length, 1);
+  });
+  test('Space with nothing focused still advances after a pitch', () => {
+    w.runUntil(() => F.state === 'decide'); F.decide(F.play.call);
+    w.run(1800); assert.equal(F.state, 'replay');
+    w.key(' ');
+    assert.equal(F.state, 'intro');
+  });
+});
+
 describe('leaving the tab', () => {
   beforeEach(() => { F.startGame(); });
   const awayFor = ms => { w.hide(); w.run(ms); w.show(); };
