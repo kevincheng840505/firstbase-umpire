@@ -979,6 +979,8 @@ function speak(word) {
 
 /* ---------------- game state ---------------- */
 const N = 10, DECIDE = 3.0;
+const LB = window.__LB, MODE = '1b'; // MODE: leaderboard board id; other bases can use their own later
+let lbTicket = Promise.resolve(null), lbSent = false, lbAvgRt = null;
 let state = 'title', simT = 0, liveStart = 0, decideStart = 0, results = [], score = 0, streak = 0, pulledLeft = true;
 let replay = null, bannerTimer = null, lastFrame = performance.now(), introUntil = 0;
 const ui = {
@@ -1000,6 +1002,7 @@ function refreshStats() {
 
 function startGame() {
   initAudio();
+  lbTicket = LB.startGame(MODE); lbSent = false;
   results = []; score = 0; streak = 0; pulledLeft = true;
   $('title').classList.add('hidden'); $('summary').classList.add('hidden');
   nextPlay();
@@ -1122,9 +1125,59 @@ function showSummary() {
   $('smRt').textContent = rts.length ? (rts.reduce((a, b) => a + b, 0) / rts.length).toFixed(2) + ' 秒' : '—';
   $('smBest').textContent = fmt(Math.max(best, score));
   $('smNew').style.display = isNew ? 'block' : 'none';
+  lbAvgRt = rts.length ? rts.reduce((a, b) => a + b, 0) / rts.length : null;
+  lbResetForm();
   $('smGrid').innerHTML = results.map(r => `<span class="${r.correct ? 'ok' : r.timeout ? 'to' : 'ng'}">${r.call === 'OUT' ? 'O' : 'S'}</span>`).join('');
   $('summary').classList.remove('hidden');
   refreshStats();
+}
+/* ---------------- shared leaderboard ---------------- */
+function lbKey(n) { return String(n || '').replace(/[\s_.]/g, '').toLowerCase(); }
+function lbResetForm() {
+  $('lbName').value = store.get('fbu-nick') || '';
+  $('lbSend').disabled = false; $('lbSend').textContent = '上傳';
+  const m = $('lbMsg'); m.className = 'lb-msg'; m.textContent = '取個暱稱，和大家比一比！';
+}
+async function lbSubmit() {
+  if (lbSent || $('lbSend').disabled) return;
+  const name = $('lbName').value.trim().replace(/\s+/g, ' ');
+  const m = $('lbMsg');
+  if (!name) { m.className = 'lb-msg err'; m.textContent = '先輸入暱稱'; $('lbName').focus(); return; }
+  $('lbSend').disabled = true; $('lbSend').textContent = '…';
+  const r = await LB.submit(await lbTicket, name, score, results.filter(x => x.correct).length, lbAvgRt);
+  if (r.ok) {
+    lbSent = true; store.set('fbu-nick', r.nickname);
+    $('lbSend').textContent = '已上傳';
+    m.className = 'lb-msg ok';
+    m.textContent = r.personal_best ? `上傳成功！${r.nickname} 目前排名第 ${r.rank} 名` : `已上傳。${r.nickname} 的最佳 ${fmt(r.best)} 分，排名第 ${r.rank} 名`;
+  } else {
+    $('lbSend').disabled = !!r.final; $('lbSend').textContent = '上傳';
+    m.className = 'lb-msg err'; m.textContent = r.message;
+  }
+}
+let lbPeriod = 'all', lbReq = 0;
+async function lbShow(period) {
+  lbPeriod = period || lbPeriod;
+  $('board').classList.remove('hidden');
+  [...$('lbTabs').children].forEach(b => b.classList.toggle('on', b.dataset.p === lbPeriod));
+  const list = $('lbList'), req = ++lbReq;
+  list.innerHTML = '<li class="lb-empty">載入中…</li>';
+  let rows;
+  try { rows = await LB.top(MODE, lbPeriod, 50); } catch (e) { if (req === lbReq) list.innerHTML = '<li class="lb-empty">連不上排行榜，請稍後再試</li>'; return; }
+  if (req !== lbReq) return;
+  if (!rows.length) { list.innerHTML = '<li class="lb-empty">還沒有人上榜，搶第一吧！</li>'; return; }
+  const me = lbKey(store.get('fbu-nick'));
+  list.textContent = '';
+  for (const r of rows) {
+    const li = document.createElement('li');
+    if (me && lbKey(r.nickname) === me) li.className = 'me';
+    const b = document.createElement('b'); b.textContent = r.rank;
+    const n = document.createElement('span'); n.textContent = r.nickname;
+    const e = document.createElement('em'); e.textContent = fmt(r.score);
+    const sm = document.createElement('small'); sm.textContent = `${r.correct}/${N} 正確`; e.appendChild(sm);
+    li.append(b, n, e); list.appendChild(li);
+  }
+  const mine = list.querySelector('.me'); if (mine) mine.scrollIntoView({ block: 'nearest' });
 }
 function shareText() {
   const ok = results.filter(r => r.correct).length;
@@ -1229,6 +1282,12 @@ $('btnShare').onclick = async () => {
   try { if (navigator.share) { await navigator.share({ text }); return; } } catch (e) { return; }
   try { await navigator.clipboard.writeText(text); toast('已複製成績！'); } catch (e) { toast('無法複製'); }
 };
+$('lbSend').onclick = lbSubmit;
+$('lbName').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); lbSubmit(); } });
+$('btnBoard').onclick = $('btnBoardTitle').onclick = () => lbShow();
+$('btnBoardClose').onclick = () => $('board').classList.add('hidden');
+$('lbTabs').onclick = e => { const p = e.target.closest('button'); if (p) lbShow(p.dataset.p); };
+if (!LB.enabled) $('app').classList.add('no-lb');
 $('btnHelp').onclick = () => $('help').classList.remove('hidden');
 $('btnHelpClose').onclick = () => $('help').classList.add('hidden');
 const sndBtn = $('btnSound');
@@ -1239,6 +1298,8 @@ sndBtn.onclick = () => {
 };
 paintSound();
 window.addEventListener('keydown', e => {
+  if (e.target && e.target.tagName === 'INPUT') return;
+  if (!$('board').classList.contains('hidden')) { if (e.key === 'Escape') $('board').classList.add('hidden'); return; }
   const k = e.key.toLowerCase();
   if (state === 'decide' && (k === 'arrowleft' || k === 'a')) decide('SAFE');
   else if (state === 'decide' && (k === 'arrowright' || k === 'l')) decide('OUT');
