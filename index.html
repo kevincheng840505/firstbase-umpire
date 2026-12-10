@@ -6441,7 +6441,7 @@ const FOUL = u2.clone().negate();                 // foul side of the 1B line
 const RUN = uH.clone().negate();                  // runner's direction
 const BAG = B1.clone().addScaledVector(uH, 0.19).addScaledVector(u2, 0.19);
 const BAG_H = 0.06;
-const CONTACT = BAG.clone().addScaledVector(uH, 0.1).addScaledVector(FOUL, 0.13); // runner's toe: foul-side half of the bag
+const CONTACT = BAG.clone().addScaledVector(uH, 0.1).addScaledVector(FOUL, 0.15); // runner's toe: foul-side half of the bag
 
 /* ---------------- renderer / scene ---------------- */
 const canvas = $('gl');
@@ -6809,6 +6809,42 @@ function syncRb(p) {
     w.add(_v.set(0, rigLow - rbLow, 0).applyQuaternion(rootQ));
     pel.position.copy(pel.parent.worldToLocal(w)); pel.updateMatrixWorld(true);
   }
+  if (p.rbLeg) for (const n of ['L', 'R']) footOnFloor(p.rbLeg[n]);
+}
+// the bag is a solid 6 cm block: a shoe that comes down over it rests on its top instead of sinking in,
+// and a toe never digs into the dirt
+const BAG_HALF = 0.19 + 0.01;
+const bagIn = v => { const d = v.clone().sub(BAG); return clamp((BAG_HALF - Math.max(Math.abs(d.dot(uH)), Math.abs(d.dot(u2)))) / 0.03, 0, 1); };
+function turnBone(b, from, to) {               // rotate bone b about its own joint so world direction `from` becomes `to`
+  const dq = new T.Quaternion().setFromUnitVectors(from.clone().normalize(), to.clone().normalize());
+  const w = dq.multiply(wq(b));
+  b.quaternion.copy(wq(b.parent).invert().multiply(w)); b.updateMatrixWorld(true);
+}
+function footOnFloor(g) {
+  // floor under a sole point: the bag's top over the bag (eased in over its edge), the dirt elsewhere
+  const fl = P => (BAG_H + 0.004) * bagIn(P);
+  let T0 = wp(g.toe), H0 = wp(g.heel);
+  // a toe pointed down through the floor tips up about the ankle until it rests on it (never higher than flat);
+  // a heel lifting off (push-off) is left alone
+  const v = T0.clone().sub(H0), rise = fl(T0) - Math.max(H0.y, fl(H0)), L = v.length();
+  if (T0.y < fl(T0) && v.y < rise) {
+    const y1 = clamp(rise, -L * 0.99, L * 0.99), k = Math.sqrt(L * L - y1 * y1) / (Math.hypot(v.x, v.z) || 1e-6);
+    turnBone(g.foot, v, V(v.x * k, y1, v.z * k));
+    T0 = wp(g.toe); H0 = wp(g.heel);
+  }
+  const footQ = wq(g.foot);
+  const dy = Math.max(fl(T0) - T0.y, fl(H0) - H0.y);
+  if (dy <= 0) return;
+  // two-bone IK: raise the ankle by dy, the knee stays in the leg's own bending plane
+  const Hp = wp(g.thigh), K = wp(g.calf), A = wp(g.foot), A1 = A.clone().add(V(0, dy, 0));
+  const a = K.distanceTo(Hp), b = A.distanceTo(K), toA = A1.clone().sub(Hp), c = Math.min(toA.length(), a + b - 1e-4);
+  const d = toA.normalize(), e = K.clone().sub(Hp); e.addScaledVector(d, -e.dot(d));
+  if (e.lengthSq() < 1e-8) e.copy(V(0, 0, 1).applyQuaternion(wq(g.thigh))).addScaledVector(d, -d.z);
+  e.normalize();
+  const ct = clamp((a * a + c * c - b * b) / (2 * a * c), -1, 1), K1 = Hp.clone().addScaledVector(d, a * ct).addScaledVector(e, a * Math.sqrt(1 - ct * ct));
+  turnBone(g.thigh, K.clone().sub(Hp), K1.clone().sub(Hp));
+  turnBone(g.calf, wp(g.foot).sub(wp(g.calf)), A1.clone().sub(wp(g.calf)));
+  g.foot.quaternion.copy(wq(g.foot.parent).invert().multiply(footQ)); g.foot.updateMatrixWorld(true);
 }
 function dressRb(p, o) {
   const rb = cloneRb(); p.rb = rb;
@@ -6851,6 +6887,9 @@ function dressRb(p, o) {
   p.tip = { L: anchorAt(RB_SHOE.L.toeBone, RB_SHOE.L.toe), R: anchorAt(RB_SHOE.R.toeBone, RB_SHOE.R.toe) };
   const heelAnchor = s => anchorAt(RB_SHOE[s].heelBone, RB_SHOE[s].heel);
   p.rbSole = [p.tip.L, p.tip.R, heelAnchor('L'), heelAnchor('R')];
+  const leg = (n, i) => ({ thigh: rb.bones[RB_MAP.find(m => m[0] === 'hip_' + n)[1]], calf: rb.bones[RB_MAP.find(m => m[0] === 'kn_' + n)[1]],
+    foot: rb.bones[RB_MAP.find(m => m[0] === 'toe_' + n)[1]], toe: p.tip[n], heel: p.rbSole[i] });
+  p.rbLeg = { L: leg('L', 2), R: leg('R', 3) };
   syncRb(p);
 }
 function reset(p) {
@@ -7017,6 +7056,8 @@ const THROWERS = {
   P: { start: SPOT.P, field: V(-3.2, 0, 7.8), v: [22, 26], label: '投手' },
 };
 
+// runner's stride phase when his left foot lands on the bag: the foot is under him and flat, not a heel strike in the air
+const PHI_C = 2 * Math.PI;
 const JUMP = 0.3, TAG_DT = 0.24;            // jump: catch at the top, foot back on the bag JUMP later; tag: swipe time
 const rot = (v, a) => V(v.x * Math.cos(a) + v.z * Math.sin(a), 0, -v.x * Math.sin(a) + v.z * Math.cos(a));
 function makePlay(i, pulledLeft, force) {
@@ -7048,12 +7089,12 @@ function makePlay(i, pulledLeft, force) {
   // the first baseman stretches into fair territory, never down the runner's lane
   while (p.dirT.dot(u2) < 0.68) p.dirT.addScaledVector(u2, 0.05).normalize();
   p.hT = heading(p.dirT);
-  p.anchor0 = BAG.clone().addScaledVector(p.dirT, 0.08).addScaledVector(u2, 0.1);
+  p.anchor0 = BAG.clone().addScaledVector(p.dirT, 0.08).addScaledVector(u2, 0.15);
   p.anchor1 = BAG.clone().addScaledVector(p.dirT, 0.62).addScaledVector(V(-p.dirT.z, 0, p.dirT.x), 0.1);
   p.f1Start = B1.clone().addScaledVector(u2, 4).addScaledVector(uH, -1.5);
   // runner: where must the root be so that the left toe lands on CONTACT at tR?
   // he touches the bag with his left foot, so his body stays on the foul side, away from the first baseman
-  const R = fig.R; poseRun(R, 1.5 * Math.PI); place(R, V(0, 0, 0), heading(RUN));
+  const R = fig.R; poseRun(R, PHI_C); place(R, V(0, 0, 0), heading(RUN));
   const toe = wpos(R.tip.L);
   p.rootTR = CONTACT.clone().sub(flat(toe));
   const P0 = V(-0.95, 0, 0.15);
@@ -7216,8 +7257,8 @@ function update(t) {
       else poseJump(F, -0.6 * (1 - ease((t - p.tK) / 0.45)));
       place(F, V(0, 0, 0), p.hT);
       const toe = flat(wpos(F.tip.R));
-      F.root.position.copy(p.anchor0).addScaledVector(u2, 0.18).sub(toe);
-      F.root.position.y = y;
+      F.root.position.copy(p.anchor0).addScaledVector(u2, 0.13).sub(toe);
+      F.root.position.y = y; syncRb(F);
     } else {
       let s;
       if (t < p.tB - 0.45) s = 0;
@@ -7233,6 +7274,7 @@ function update(t) {
       const toe = flat(wpos(F.tip.R));
       F.root.position.copy(anchor).sub(toe);
       if (p.pulled && t > p.tP && t < p.tP + 0.12) F.root.position.y = Math.sin((t - p.tP) / 0.12 * Math.PI) * 0.06;
+      syncRb(F);
     }
   }
   // runner (batter)
@@ -7245,7 +7287,7 @@ function update(t) {
     } else {
       if (R.bat) R.bat.visible = false;
       const s = runnerDist(p, t);
-      const phi = 1.5 * Math.PI + (s - p.D) / 2.1 * Math.PI;
+      const phi = PHI_C + (s - p.D) / 2.1 * Math.PI;
       const amt = t > p.tR + p.rStop ? 0.15 : t > p.tR ? lerp(1, 0.35, (t - p.tR) / p.rStop) : clamp((t - p.tS) / 0.3 + 0.4, 0, 1);
       poseRun(R, phi, amt);
       const h0 = Math.PI / 2, h1 = heading(RUN);
