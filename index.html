@@ -2,14 +2,16 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0d1418">
 <title>一壘審挑戰 SAFE or OUT</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 :root{--ink:#0d1418;--ink2:#152027;--ink3:#1e2c34;--line:#2a3b45;--txt:#e9efe9;--dim:#8ea3ad;--safe:#2fd27a;--safe-d:#1c7a49;--out:#ff4b3e;--out-d:#8a2a24;--amber:#ffc94a}
 html,body{height:100%;background:#05080a;color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;overflow:hidden;overscroll-behavior:none;user-select:none;-webkit-user-select:none}
-button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-action:manipulation}
+:focus-visible{outline:3px solid #7cc4ff;outline-offset:3px}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 #app{position:relative;max-width:480px;height:100%;height:100dvh;margin:0 auto;display:flex;flex-direction:column;background:var(--ink)}
 .top{display:flex;align-items:center;justify-content:space-between;padding:10px 14px 6px;padding-top:max(10px,env(safe-area-inset-top))}
 .logo{display:flex;align-items:center;gap:8px}
@@ -59,6 +61,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .big-btn:active{transform:translateY(3px);box-shadow:0 1px 0 #b98a1e}
 .ghost-btn{background:var(--ink3);border:1px solid var(--line);border-radius:6px;padding:10px 14px;font-weight:700;font-size:14px}
 .title-card .ghost-btn{display:block;width:100%;max-width:300px;margin:10px auto 0}
+.title-card .ghost-btn.hidden{display:none}
 .t-load{min-height:18px;margin-top:8px;font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums}
 .t-best{margin-top:14px;font-size:12px;color:var(--dim)}
 .rank{font-size:26px;font-weight:900;margin:4px 0}
@@ -143,7 +146,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
       <div class="banner-main" id="bnMain">毫釐之間！</div>
       <div class="banner-pts" id="bnPts">+1,021</div>
     </div>
-    <div class="countdown" id="countdown"></div>
+    <div class="countdown" id="countdown" aria-live="polite"></div>
 
     <div class="overlay" id="title">
       <div class="title-card">
@@ -152,6 +155,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
         <p class="t-sub">你就是一壘審。<br>球先進手套，還是腳先踩到壘包？<br>聽聲音、看腳步，10 球定勝負。</p>
         <button class="big-btn" id="btnStart">開始挑戰</button>
         <div class="t-load" id="tLoad">球場載入中…</div>
+        <button class="ghost-btn hidden" id="btnRetry">↻ 重新載入</button>
         <div class="t-best" id="tBest"></div>
       </div>
     </div>
@@ -175,7 +179,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
   </section>
 
   <section class="panel">
-    <div class="prompt"><span id="prompt">注意一壘</span><span id="timerTxt"></span></div>
+    <div class="prompt"><span id="prompt">注意一壘</span><span id="timerTxt" aria-hidden="true"></span><span class="sr-only" id="timerLive" aria-live="assertive" aria-atomic="true"></span></div>
     <div class="timer"><div id="timerBar"></div></div>
     <div class="calls" id="calls">
       <button class="call-btn safe" id="btnSafe" disabled>SAFE<small>安全上壘</small></button>
@@ -211,7 +215,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
       <button class="big-btn" id="btnHelpClose">知道了</button>
     </div>
   </div>
-  <div class="toast" id="toast"></div>
+  <div class="toast" id="toast" role="status"></div>
 </div>
 <script>
 // the start button works from the first paint: pressed before the models are in, the game starts once they are
@@ -7272,7 +7276,7 @@ function speak(word) {
 /* ---------------- game state ---------------- */
 const N = 10, DECIDE = 3.0;
 let state = 'title', simT = 0, liveStart = 0, decideStart = 0, results = [], score = 0, streak = 0, pulledLeft = true;
-let replay = null, bannerTimer = null, lastFrame = performance.now(), introUntil = 0;
+let replay = null, bannerTimer = null, lastFrame = performance.now(), introUntil = 0, pausedAt = null, timerSaid = null;
 const ui = {
   score: $('stScore'), play: $('stPlay'), acc: $('stAcc'), prompt: $('prompt'), timerTxt: $('timerTxt'), timerBar: $('timerBar'),
   safe: $('btnSafe'), out: $('btnOut'), calls: $('calls'), after: $('after'), pips: $('pips'), banner: $('banner'),
@@ -7323,6 +7327,8 @@ function beginLive() {
     if (p.kind === 'drop') sfx('bounce', lead + p.tB + 0.42);
   }
 }
+// screen readers hear whole seconds, not the ten-times-a-second display
+function sayTime(sec) { if (sec === timerSaid) return; timerSaid = sec; $('timerLive').textContent = sec > 0 ? `剩 ${sec} 秒` : ''; }
 function setButtons(on) { ui.safe.disabled = ui.out.disabled = !on; }
 function decide(call) {
   if (state !== 'decide') return;
@@ -7341,7 +7347,7 @@ function decide(call) {
   if (call) { (call === 'SAFE' ? ui.safe : ui.out).classList.add('chosen'); speak(call === 'SAFE' ? 'Safe!' : "He's out!"); }
   state = 'result';
   setButtons(false);
-  ui.timerBar.style.width = '0'; ui.timerTxt.textContent = '';
+  ui.timerBar.style.width = '0'; ui.timerTxt.textContent = ''; sayTime(0);
   ui.prompt.textContent = timeout ? '時間到！' : '判決結果';
   sfx(correct ? 'good' : 'bad', 0.15);
   showBanner(correct, timeout, pts);
@@ -7422,7 +7428,8 @@ function shareText() {
   const ok = results.filter(r => r.correct).length;
   return `⚾ SAFE or OUT 一壘審挑戰\n${results.map(r => (r.correct ? '🟩' : r.timeout ? '⬜' : '🟥')).join('')}\n${$('smRank').textContent}｜${fmt(score)} 分｜正確 ${ok}/${N}`;
 }
-function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 1600); }
+let toastTimer = null;
+function toast(msg, ms = 1600) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms); }
 
 /* ---------------- layout / render ---------------- */
 const stage = $('stage');
@@ -7473,6 +7480,7 @@ window.addEventListener('resize', resize);
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - lastFrame) / 1000); lastFrame = now;
+  if (pausedAt !== null) return;
   if (debugT !== null && play) { update(debugT); liveCam(debugT); render(); return; }
   if (state === 'title' || state === 'summary') {
     if (!play) makePlay(0, false);
@@ -7491,6 +7499,7 @@ function frame(now) {
     const left = DECIDE - (now - decideStart) / 1000;
     ui.timerBar.style.width = clamp(left / DECIDE, 0, 1) * 100 + '%';
     ui.timerTxt.textContent = Math.max(0, left).toFixed(1) + ' 秒';
+    sayTime(Math.ceil(left));
     if (left <= 0) decide(null);
     update(simT); liveCam(simT);
   } else if (state === 'result') {
@@ -7568,14 +7577,32 @@ window.addEventListener('keydown', e => {
     else if (state === 'result' || state === 'replay') nextPlay();
   }
 });
-document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'live') { /* keep timeline honest: restart this play */ nextPlayRetry(); } });
-function nextPlayRetry() { cancelScheduled(); state = 'intro'; introUntil = performance.now() + 900; $('countdown').textContent = `第 ${results.length + 1} 球`; $('countdown').classList.add('show'); }
+// leaving the tab: the decision clock stops; a pitch under way starts over when the player is back
+document.addEventListener('visibilitychange', () => (document.hidden ? pauseGame() : resumeGame()));
+function pauseGame() {
+  if (pausedAt !== null || !['intro', 'live', 'decide'].includes(state)) return;
+  pausedAt = performance.now();
+  if (state !== 'live') return;
+  cancelScheduled();                              // the sounds of the abandoned pitch, playing or still to come
+  state = 'intro'; simT = play.tStart;
+  $('countdown').textContent = `第 ${results.length + 1} 球`; $('countdown').classList.add('show');
+}
+function resumeGame() {
+  const now = performance.now();
+  lastFrame = now;
+  if (state === 'intro') introUntil = now + 900;
+  if (pausedAt === null) return;
+  const away = now - pausedAt; pausedAt = null;
+  if (actx && actx.state === 'suspended') actx.resume();
+  if (state === 'decide') { decideStart += away; toast('計時已暫停，現在繼續！', 2600); }
+  else toast('剛剛離開了畫面，這一球重新開始', 2600);
+}
 
 const best = +store.get('fbu-best') || 0;
 if (best) $('tBest').textContent = `最佳紀錄 ${fmt(best)} 分`;
 
 // test hook (used by automated checks)
-window.__fbu = { liveCam: t => liveCam(t), project: v => { cam.updateMatrixWorld(); return v.clone().project(cam); }, debugCam: v => { debugCam = v; }, debugT: v => { debugT = v; }, update: t => update(t), makePlay: (i, pl, k) => makePlay(i, pl, k), fig: () => fig, get state() { return state; }, get play() { return play; }, decide, nextPlay, startGame, get results() { return results; } };
+window.__fbu = { liveCam: t => liveCam(t), project: v => { cam.updateMatrixWorld(); return v.clone().project(cam); }, debugCam: v => { debugCam = v; }, debugT: v => { debugT = v; }, update: t => update(t), makePlay: (i, pl, k) => makePlay(i, pl, k), fig: () => fig, get state() { return state; }, get play() { return play; }, get simT() { return simT; }, decide, nextPlay, startGame, get results() { return results; } };
 
 resize();
 refreshStats();
@@ -7619,7 +7646,11 @@ requestAnimationFrame(frame);
     if (window.__startQueued) $('btnStart').onclick();
   } catch (e) {
     console.error(e);
-    $('btnStart').disabled = true; $('btnStart').textContent = '模型載入失敗'; $('tLoad').textContent = '';
+    $('btnStart').disabled = true; $('btnStart').textContent = '模型載入失敗';
+    $('tLoad').textContent = '球場模型沒有載入成功，請再試一次。';
+    // a fresh page rather than a second try in place: covers a truncated download and a half-started game too
+    $('btnRetry').onclick = function () { location.reload(); };
+    $('btnRetry').classList.remove('hidden');
   }
 })();
 </script>

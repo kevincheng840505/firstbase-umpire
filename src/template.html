@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0d1418">
 <title>一壘審挑戰 SAFE or OUT</title>
 <style>
@@ -39,7 +39,7 @@
       <div class="banner-main" id="bnMain">毫釐之間！</div>
       <div class="banner-pts" id="bnPts">+1,021</div>
     </div>
-    <div class="countdown" id="countdown"></div>
+    <div class="countdown" id="countdown" aria-live="polite"></div>
 
     <div class="overlay" id="title">
       <div class="title-card">
@@ -48,6 +48,7 @@
         <p class="t-sub">你就是一壘審。<br>球先進手套，還是腳先踩到壘包？<br>聽聲音、看腳步，10 球定勝負。</p>
         <button class="big-btn" id="btnStart">開始挑戰</button>
         <div class="t-load" id="tLoad">球場載入中…</div>
+        <button class="ghost-btn hidden" id="btnRetry">↻ 重新載入</button>
         <div class="t-best" id="tBest"></div>
       </div>
     </div>
@@ -71,7 +72,7 @@
   </section>
 
   <section class="panel">
-    <div class="prompt"><span id="prompt">注意一壘</span><span id="timerTxt"></span></div>
+    <div class="prompt"><span id="prompt">注意一壘</span><span id="timerTxt" aria-hidden="true"></span><span class="sr-only" id="timerLive" aria-live="assertive" aria-atomic="true"></span></div>
     <div class="timer"><div id="timerBar"></div></div>
     <div class="calls" id="calls">
       <button class="call-btn safe" id="btnSafe" disabled>SAFE<small>安全上壘</small></button>
@@ -107,7 +108,7 @@
       <button class="big-btn" id="btnHelpClose">知道了</button>
     </div>
   </div>
-  <div class="toast" id="toast"></div>
+  <div class="toast" id="toast" role="status"></div>
 </div>
 <script>
 // the start button works from the first paint: pressed before the models are in, the game starts once they are
@@ -168,7 +169,11 @@
     if (window.__startQueued) $('btnStart').onclick();
   } catch (e) {
     console.error(e);
-    $('btnStart').disabled = true; $('btnStart').textContent = '模型載入失敗'; $('tLoad').textContent = '';
+    $('btnStart').disabled = true; $('btnStart').textContent = '模型載入失敗';
+    $('tLoad').textContent = '球場模型沒有載入成功，請再試一次。';
+    // a fresh page rather than a second try in place: covers a truncated download and a half-started game too
+    $('btnRetry').onclick = function () { location.reload(); };
+    $('btnRetry').classList.remove('hidden');
   }
 })();
 </script>

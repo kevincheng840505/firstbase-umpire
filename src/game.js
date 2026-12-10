@@ -938,7 +938,7 @@ function speak(word) {
 /* ---------------- game state ---------------- */
 const N = 10, DECIDE = 3.0;
 let state = 'title', simT = 0, liveStart = 0, decideStart = 0, results = [], score = 0, streak = 0, pulledLeft = true;
-let replay = null, bannerTimer = null, lastFrame = performance.now(), introUntil = 0;
+let replay = null, bannerTimer = null, lastFrame = performance.now(), introUntil = 0, pausedAt = null, timerSaid = null;
 const ui = {
   score: $('stScore'), play: $('stPlay'), acc: $('stAcc'), prompt: $('prompt'), timerTxt: $('timerTxt'), timerBar: $('timerBar'),
   safe: $('btnSafe'), out: $('btnOut'), calls: $('calls'), after: $('after'), pips: $('pips'), banner: $('banner'),
@@ -989,6 +989,8 @@ function beginLive() {
     if (p.kind === 'drop') sfx('bounce', lead + p.tB + 0.42);
   }
 }
+// screen readers hear whole seconds, not the ten-times-a-second display
+function sayTime(sec) { if (sec === timerSaid) return; timerSaid = sec; $('timerLive').textContent = sec > 0 ? `剩 ${sec} 秒` : ''; }
 function setButtons(on) { ui.safe.disabled = ui.out.disabled = !on; }
 function decide(call) {
   if (state !== 'decide') return;
@@ -1007,7 +1009,7 @@ function decide(call) {
   if (call) { (call === 'SAFE' ? ui.safe : ui.out).classList.add('chosen'); speak(call === 'SAFE' ? 'Safe!' : "He's out!"); }
   state = 'result';
   setButtons(false);
-  ui.timerBar.style.width = '0'; ui.timerTxt.textContent = '';
+  ui.timerBar.style.width = '0'; ui.timerTxt.textContent = ''; sayTime(0);
   ui.prompt.textContent = timeout ? '時間到！' : '判決結果';
   sfx(correct ? 'good' : 'bad', 0.15);
   showBanner(correct, timeout, pts);
@@ -1088,7 +1090,8 @@ function shareText() {
   const ok = results.filter(r => r.correct).length;
   return `⚾ SAFE or OUT 一壘審挑戰\n${results.map(r => (r.correct ? '🟩' : r.timeout ? '⬜' : '🟥')).join('')}\n${$('smRank').textContent}｜${fmt(score)} 分｜正確 ${ok}/${N}`;
 }
-function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 1600); }
+let toastTimer = null;
+function toast(msg, ms = 1600) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms); }
 
 /* ---------------- layout / render ---------------- */
 const stage = $('stage');
@@ -1139,6 +1142,7 @@ window.addEventListener('resize', resize);
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - lastFrame) / 1000); lastFrame = now;
+  if (pausedAt !== null) return;
   if (debugT !== null && play) { update(debugT); liveCam(debugT); render(); return; }
   if (state === 'title' || state === 'summary') {
     if (!play) makePlay(0, false);
@@ -1157,6 +1161,7 @@ function frame(now) {
     const left = DECIDE - (now - decideStart) / 1000;
     ui.timerBar.style.width = clamp(left / DECIDE, 0, 1) * 100 + '%';
     ui.timerTxt.textContent = Math.max(0, left).toFixed(1) + ' 秒';
+    sayTime(Math.ceil(left));
     if (left <= 0) decide(null);
     update(simT); liveCam(simT);
   } else if (state === 'result') {
@@ -1234,14 +1239,32 @@ window.addEventListener('keydown', e => {
     else if (state === 'result' || state === 'replay') nextPlay();
   }
 });
-document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'live') { /* keep timeline honest: restart this play */ nextPlayRetry(); } });
-function nextPlayRetry() { cancelScheduled(); state = 'intro'; introUntil = performance.now() + 900; $('countdown').textContent = `第 ${results.length + 1} 球`; $('countdown').classList.add('show'); }
+// leaving the tab: the decision clock stops; a pitch under way starts over when the player is back
+document.addEventListener('visibilitychange', () => (document.hidden ? pauseGame() : resumeGame()));
+function pauseGame() {
+  if (pausedAt !== null || !['intro', 'live', 'decide'].includes(state)) return;
+  pausedAt = performance.now();
+  if (state !== 'live') return;
+  cancelScheduled();                              // the sounds of the abandoned pitch, playing or still to come
+  state = 'intro'; simT = play.tStart;
+  $('countdown').textContent = `第 ${results.length + 1} 球`; $('countdown').classList.add('show');
+}
+function resumeGame() {
+  const now = performance.now();
+  lastFrame = now;
+  if (state === 'intro') introUntil = now + 900;
+  if (pausedAt === null) return;
+  const away = now - pausedAt; pausedAt = null;
+  if (actx && actx.state === 'suspended') actx.resume();
+  if (state === 'decide') { decideStart += away; toast('計時已暫停，現在繼續！', 2600); }
+  else toast('剛剛離開了畫面，這一球重新開始', 2600);
+}
 
 const best = +store.get('fbu-best') || 0;
 if (best) $('tBest').textContent = `最佳紀錄 ${fmt(best)} 分`;
 
 // test hook (used by automated checks)
-window.__fbu = { liveCam: t => liveCam(t), project: v => { cam.updateMatrixWorld(); return v.clone().project(cam); }, debugCam: v => { debugCam = v; }, debugT: v => { debugT = v; }, update: t => update(t), makePlay: (i, pl, k) => makePlay(i, pl, k), fig: () => fig, get state() { return state; }, get play() { return play; }, decide, nextPlay, startGame, get results() { return results; } };
+window.__fbu = { liveCam: t => liveCam(t), project: v => { cam.updateMatrixWorld(); return v.clone().project(cam); }, debugCam: v => { debugCam = v; }, debugT: v => { debugT = v; }, update: t => update(t), makePlay: (i, pl, k) => makePlay(i, pl, k), fig: () => fig, get state() { return state; }, get play() { return play; }, get simT() { return simT; }, decide, nextPlay, startGame, get results() { return results; } };
 
 resize();
 refreshStats();
