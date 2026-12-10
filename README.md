@@ -18,7 +18,6 @@
 - 計分：答對基本分 + 差距越小越高 + 判越快越高 + 連擊加分。
 - 判完會有慢動作重播，右上角兩個小畫面分別特寫「手套」和「跑者的腳」，並顯示相差幾毫秒。
 - 鍵盤：← / A = SAFE、→ / L = OUT、空白鍵 = 下一球。
-- 排行榜：不用註冊，打完一局輸入暱稱就能上傳，所有人共用一個排行榜（今日／本週／總排行，每個暱稱只列最佳成績）。
 
 ## 開發
 
@@ -26,8 +25,6 @@
 src/template.html   版面
 src/style.css       樣式
 src/game.js         遊戲邏輯（three.js 3D 場景、時間軸、音效、計分）
-src/leaderboard.js  共用排行榜（Supabase 網址與公開金鑰寫在檔案開頭；留空就不顯示排行榜）
-supabase/leaderboard.sql  排行榜資料表與 RPC（防作弊：伺服器發的一次性對局票、分數上限、暱稱過濾、IP 頻率限制）
 assets/blender/     Blender 原始檔（players.blend、stadium.blend），可直接用 Blender 打開
 assets/models/      匯出的 GLB 模型
 tools/blender/build_models.py   用 Blender Python 程序化建出所有模型並匯出
