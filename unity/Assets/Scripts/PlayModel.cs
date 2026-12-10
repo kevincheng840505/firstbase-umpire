@@ -26,7 +26,7 @@ public class PlayModel
     {
         this.sc = sc; this.fig = fig; this.ball = ball; this.trail = trail; this.dust = dust;
         B1 = sc.targetBase; uH = sc.ToRunner; u2 = sc.ToNext; FOUL = sc.Foul; RUN = sc.Run; Bag = sc.Bag; CONTACT = sc.Contact;
-        PlayerRig.Bag = Bag; PlayerRig.AxisA = uH; PlayerRig.AxisB = u2; PlayerRig.BagHeight = sc.bagHeight; PlayerRig.BagHalf = sc.bagHalf + 0.01f;
+        PlayerRig.Mound = M.Flat(sc.mound); PlayerRig.MoundTop = sc.mound.y; PlayerRig.Bag = Bag; PlayerRig.AxisA = uH; PlayerRig.AxisB = u2; PlayerRig.BagHeight = sc.bagHeight; PlayerRig.BagHalf = sc.bagHalf + 0.01f;
 
         float diff = i / (float)Mathf.Max(1, sc.plays - 1);
         float maxD = Mathf.Lerp(sc.easyDelta, sc.hardDelta, diff), minD = Mathf.Max(0.006f, maxD * 0.18f);
@@ -55,7 +55,7 @@ public class PlayModel
         f1Start = B1 + u2 * sc.receiverStart.x + uH * sc.receiverStart.y;
 
         // where must the runner's root be so that his left toe lands on CONTACT at tR?
-        var R = fig["R"]; R.Run(PhiC); R.Place(Vector3.zero, M.Heading(RUN));
+        var R = fig["R"]; R.Run(PhiC); R.Place(Vector3.zero, M.Heading(RUN)); Lean(R, 1);
         rootTR = CONTACT - M.Flat(R.tip[0].position);
         D = Vector3.Dot(rootTR - sc.runnerOrigin, RUN);
         S = rootTR - RUN * D;
@@ -167,6 +167,7 @@ public class PlayModel
         {
             float u = (t - (tPitch - 0.48f)) / 0.6f;
             if (u < 0) P.Stand(); else P.Throw(Mathf.Clamp01(u));
+            var pc = P.Clip("pitch"); if (pc != null) P.Motion("pitch", pc.key + t - tPitch);
             P.Place(sc.mound, Mathf.PI);
         }
         else if (!th.isPitcher) { P.Ready(0.8f); P.Place(sc.mound, M.Heading(sc.home - sc.mound)); }
@@ -188,23 +189,32 @@ public class PlayModel
                 f.Field(); float hh = M.Heading(sc.home - b);
                 f.Place(b, hh + M.AngDiff(hh, toBag) * M.Ease((t - (tField + 0.05f)) / 0.25f));
             }
-            else { f.Throw(Mathf.Clamp01((t - (tRel - 0.48f)) / 0.6f)); f.Place(b, toBag); }
+            else
+            {
+                f.Throw(Mathf.Clamp01((t - (tRel - 0.48f)) / 0.6f));
+                var tc = f.Clip("throw"); if (tc != null) f.Motion("throw", tc.key + (t - tRel) * 1.15f, M.Ease((t - (tRel - 0.48f)) / 0.2f));
+                f.Place(b, toBag);
+            }
         }
         PoseReceiver(t);
         PoseRunner(t);
     }
 
+    // crossing the bag the runner leans into foul territory, clear of the first baseman
+    void Lean(PlayerRig r, float k) { r.transform.rotation = Quaternion.AngleAxis((kind == PlayKind.Jump ? 11 : 4) * k, Vector3.Cross(Vector3.up, FOUL)) * r.transform.rotation; r.Sync(); }
+
     void PoseRunner(float t)
     {
         var R = fig["R"];
         if (R.bat && R.bat.gameObject.activeSelf != t < tS) R.bat.gameObject.SetActive(t < tS);
-        float h0 = sc.runnerStartHeading * Mathf.Deg2Rad;
-        if (t < tS) { R.Swing(t - tHit); R.Place(S, h0); return; }
+        float h0 = R.Clip("hit") != null ? M.Heading(sc.mound - sc.home) : sc.runnerStartHeading * Mathf.Deg2Rad;
+        if (t < tS) { R.Swing(t - tHit); R.Batter(t - tHit); R.Place(S, h0); R.Grip(); return; }
         float s = RunnerDist(t), phi = PhiC + (s - D) / 2.1f * Mathf.PI;
         float amt = t > tR + rStop ? 0.15f : t > tR ? Mathf.Lerp(1, 0.35f, (t - tR) / rStop) : Mathf.Clamp01((t - tS) / 0.3f + 0.4f);
         R.Run(phi, amt);
-        if (t > tR + 0.4f) { R.eHead.y = -0.6f * M.Ease((t - tR - 0.4f) / 0.4f); R.Apply(); }
+        if (t > tR + 0.4f) R.head.localRotation *= PlayerRig.Q(new Vector3(0, -0.6f * M.Ease((t - tR - 0.4f) / 0.4f), 0));
         R.Place(S + RUN * s, h0 + M.AngDiff(h0, M.Heading(RUN)) * M.Ease((t - tS) / 0.25f));
+        float lean = M.Ease((t - tR + 0.35f) / 0.3f) * (1 - M.Ease((t - tR - 0.15f) / 0.5f)); if (lean > 0) Lean(R, lean);
     }
 
     void PoseReceiver(float t)
@@ -263,7 +273,7 @@ public class PlayModel
         else if (t < tHit) bp = Vector3.Lerp(pitchPt, new Vector3(0.1f, 0.85f, 0.35f), (t - tPitch) / (tHit - tPitch));
         else if (t < tField)
         {
-            float u = (t - tHit) / (tField - tHit); var a = new Vector3(0.2f, 0.3f, 0.6f); bool bunt = th.isPitcher;
+            float u = (t - tHit) / (tField - tHit); var a = new Vector3(0.1f, 0.85f, 0.35f); bool bunt = th.isPitcher;
             bp = Vector3.Lerp(a, fieldPt, u);
             bp.y += Mathf.Abs(Mathf.Sin(u * Mathf.PI * (bunt ? 2 : 3.5f))) * (bunt ? 0.25f : 1.2f) * (1 - u);
         }

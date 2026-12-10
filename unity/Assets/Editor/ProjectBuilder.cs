@@ -22,7 +22,7 @@ public static class ProjectBuilder
     {
         Directory.CreateDirectory(Gen); Directory.CreateDirectory("Assets/Scenes"); mats.Clear();
         ConfigureProject();
-        MakeTextures();
+        MakeTextures(); KitTextures();
         var fonts = new[] { MakeFont("Regular", 4), MakeFont("Bold", 6), MakeFont("Black", 7) }; AssetDatabase.DeleteAsset(Gen + "GameFont.asset");
         var sc = MakeScenario();
         MakeScene(sc, fonts);
@@ -284,6 +284,74 @@ public static class ProjectBuilder
     }
     static Transform Anchor(Transform bone, Vector3 world, string n) { var a = new GameObject(n).transform; a.SetParent(bone, false); a.position = world; return a; }
 
+    /* ---------------- motion capture ----------------
+       The Mixamo FBX files themselves stay out of git (Assets/Mixamo); the baked result, Generated/Motions.asset, is kept. */
+    static readonly (string name, string file, bool loop)[] MotionFiles = { ("run", "Sprint", true), ("throw", "Throw", false), ("pitch", "Baseball Pitching", false), ("hit", "Baseball Hit (2)", false), ("batIdle", "Baseball Idle", true) };
+    static readonly string[] MxBone = { "Hips", "Spine2", "Head", "LeftArm", "LeftForeArm", "LeftHand", "RightArm", "RightForeArm", "RightHand", "LeftUpLeg", "LeftLeg", "LeftFoot", "RightUpLeg", "RightLeg", "RightFoot" };
+    static MotionSet motions;
+    static void BakeMotions(GameObject props)
+    {
+        const string dir = "Assets/Mixamo/", path = Gen + "Motions.asset"; motions = AssetDatabase.LoadAssetAtPath<MotionSet>(path);
+        if (!File.Exists(dir + "Baseball Idle.fbx")) return;
+        Dictionary<string, Transform> Skel(GameObject g) { var d = new Dictionary<string, Transform>(); foreach (var t in g.GetComponentsInChildren<Transform>(true)) d[t.name.Replace("mixamorig:", "").Replace("mixamorig1:", "")] = t; return d; }
+        // T-pose: from the bind pose of the one file that has a skin
+        var rg = UnityEngine.Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(dir + "Baseball Idle.fbx")); var tq = new Dictionary<string, Quaternion>(); var tp = new Dictionary<string, Vector3>();
+        foreach (var smr in rg.GetComponentsInChildren<SkinnedMeshRenderer>())
+            for (int i = 0; i < smr.bones.Length; i++) { var m = smr.transform.localToWorldMatrix * smr.sharedMesh.bindposes[i].inverse; string n = smr.bones[i].name.Replace("mixamorig:", ""); tq[n] = m.rotation; tp[n] = m.GetPosition(); }
+        UnityEngine.Object.DestroyImmediate(rg);
+        Debug.Log($"UMP mocap T-pose hips {tp["Hips"]} head {tp["Head"]} handL {tp["LeftHand"]}");
+        var rest = Bones.ToDictionary(b => b.n, b => props.GetComponentsInChildren<Transform>(true).First(t => t.name == b.n).position);
+        var inv = new Quaternion[Bones.Length];
+        for (int j = 0; j < Bones.Length; j++)
+        {   // turn the T-pose limb to where the rig's limb hangs at rest
+            string c = j == 3 || j == 4 || j == 6 || j == 7 || j == 9 || j == 10 || j == 12 || j == 13 ? MxBone[j + 1] : null; int src = c != null ? j : j == 5 || j == 8 || j == 11 || j == 14 ? j - 1 : -1;
+            var D = src < 0 ? Quaternion.identity : Quaternion.FromToRotation(tp[MxBone[src + 1]] - tp[MxBone[src]], src == 10 || src == 13 ? Vector3.down : rest[Bones[src + 1].n] - rest[Bones[src].n]);
+            inv[j] = Quaternion.Inverse(D * tq[MxBone[j]]);
+        }
+        int[] par = Bones.Select(b => b.parent == null ? -1 : Array.FindIndex(Bones, x => x.n == b.parent)).ToArray(); float up = (tp["LeftUpLeg"].y + tp["RightUpLeg"].y) / 2;
+        var set = ScriptableObject.CreateInstance<MotionSet>(); var list = new List<MotionSet.Clip>();
+        foreach (var (name, file, loop) in MotionFiles)
+        {
+            var fbx = dir + file + ".fbx"; var clip = AssetDatabase.LoadAllAssetsAtPath(fbx).OfType<AnimationClip>().FirstOrDefault(c => !c.name.StartsWith("__")); if (!clip) { Debug.LogWarning("UMP no clip in " + fbx); continue; }
+            var g = UnityEngine.Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(fbx)); var sk = Skel(g); int n = Mathf.RoundToInt(clip.length * 30) + 1;
+            var o = new MotionSet.Clip { name = name, loop = loop, frames = n, rot = new Quaternion[n * MotionSet.Joints], hip = new float[n] }; var hand = new Vector3[n]; var footL = new Vector3[n];
+            for (int i = 0; i < n; i++)
+            {
+                clip.SampleAnimation(g, Mathf.Min(clip.length, i / 30f)); var w = new Quaternion[MotionSet.Joints];
+                for (int j = 0; j < w.Length; j++) { w[j] = sk[MxBone[j]].rotation * inv[j]; o.rot[i * w.Length + j] = par[j] < 0 ? w[j] : Quaternion.Inverse(w[par[j]]) * w[j]; }
+                o.hip[i] = (sk["LeftUpLeg"].position.y + sk["RightUpLeg"].position.y) / 2 / up; hand[i] = (sk["RightHand"].position - sk["Hips"].position) / up; footL[i] = (sk["LeftToeBase"].position - sk["Hips"].position) / up;
+            }
+            int best = 0; float bv = -1;
+            for (int i = 1; i < n - 1; i++) { float sp = (hand[i + 1] - hand[i - 1]).magnitude; if (sp > bv) { bv = sp; best = i; } }
+            if (name == "run") { best = 0; for (int i = 1; i < n; i++) if (footL[i].y - footL[i].z * 0.15f < footL[best].y - footL[best].z * 0.15f) best = i; }
+            if (name == "hit" || name == "batIdle")     // the batter stands in the box on the first-base side: mirror him into a left-hander
+            {
+                var src = (Quaternion[])o.rot.Clone();
+                for (int i = 0; i < n; i++) for (int j = 0; j < MotionSet.Joints; j++)
+                    { int k = j < 3 ? j : j < 6 ? j + 3 : j < 9 ? j - 3 : j < 12 ? j + 3 : j - 3; var q = src[i * MotionSet.Joints + k]; o.rot[i * MotionSet.Joints + j] = new Quaternion(q.x, -q.y, -q.z, q.w); }
+            }
+            o.key = best / 30f + (name == "hit" ? 0.105f : 0); list.Add(o); UnityEngine.Object.DestroyImmediate(g);
+            Debug.Log($"UMP mocap {name}: {n} frames, key {o.key:0.00}s, hip {o.hip.Min():0.00}..{o.hip.Max():0.00}, hips fwd {o.rot[0] * Vector3.forward} up {o.rot[0] * Vector3.up}");
+        }
+        set.clips = list.ToArray(); AssetDatabase.DeleteAsset(path); AssetDatabase.CreateAsset(set, path); motions = set;
+    }
+    /// <summary>A row of poses per clip, to look at the retargeting.</summary>
+    public static void MotionStills()
+    {
+        EditorSceneManager.OpenScene(ScenePath); var g = UnityEngine.Object.FindFirstObjectByType<GameFlow>(); Directory.CreateDirectory("Build/stills"); GameFlow.Ambient();
+        foreach (var sm in UnityEngine.Object.FindObjectsByType<SkinnedMeshRenderer>(FindObjectsInactive.Include)) sm.forceMatrixRecalculationPerRender = true;
+        var rt = new RenderTexture(1600, 500, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB); g.cam.targetTexture = rt; g.cam.rect = new Rect(0, 0, 1, 1); g.cam.transform.SetPositionAndRotation(new Vector3(0, 1.6f, 34), Quaternion.Euler(5, 180, 0)); g.cam.fieldOfView = 36; PlayerRig.Bag = new Vector3(999, 0, 0);
+        foreach (var c in g.players[0].motions.clips)
+        {
+            var ps = g.players.Take(8).ToArray(); if (c.name.StartsWith("hit") || c.name == "batIdle") { var r = g.players.First(x => x.id == "R"); ps = Enumerable.Range(0, 8).Select(i => i == 0 ? r : UnityEngine.Object.Instantiate(r.gameObject).GetComponent<PlayerRig>()).ToArray(); }
+            foreach (var q in g.players) q.Place(new Vector3(0, 0, -40), 0);
+            for (int i = 0; i < 8; i++) { float t = c.name == "run" ? c.key + c.Length * i / 8 : c.name == "batIdle" ? c.Length * i / 8 : c.key + (i - 4) * 0.15f; ps[i].Stand(); ps[i].Motion(c.name, t); ps[i].Place(new Vector3(6.1f - i * 1.75f, 0, 24), 0); ps[i].Grip(); }
+            g.cam.Render(); RenderTexture.active = rt; var tx = new Texture2D(1600, 500, TextureFormat.RGB24, false); tx.ReadPixels(new Rect(0, 0, 1600, 500), 0, 0); tx.Apply(); File.WriteAllBytes("Build/stills/mocap_" + c.name + ".png", tx.EncodeToPNG()); RenderTexture.active = null;
+            foreach (var q in ps) q.Place(new Vector3(0, 0, -40), 0);
+        }
+        Debug.Log("UMP mocap stills");
+    }
+
     static PlayerRig MakePlayer(Opt o, GameObject props, GameObject body, Transform parent)
     {
         var rest = new Dictionary<string, Vector3>(); foreach (var (n, _) in Bones) rest[n] = props.GetComponentsInChildren<Transform>(true).First(t => t.name == n).position;
@@ -295,6 +363,7 @@ public static class ProjectBuilder
         rig.pelvis = bone["pelvis"]; rig.torso = bone["torso"]; rig.head = bone["head"];
         for (int i = 0; i < 2; i++) { string s = i == 0 ? "_L" : "_R"; rig.sh[i] = bone["sh" + s]; rig.el[i] = bone["el" + s]; rig.hip[i] = bone["hip" + s]; rig.kn[i] = bone["kn" + s]; rig.toe[i] = bone["toe" + s]; }
         rig.thighLen = rest["hip_L"].y - rest["kn_L"].y; rig.shinLen = rest["kn_L"].y; rig.hipY = rest["hip_L"].y - rest["pelvis"].y; rig.restToeY = rest["toe_L"].y;
+        rig.motions = motions; rig.joints = Bones.Select(b => bone[b.n]).ToArray(); rig.loose = new[] { "hand_L", "hand_R", "toe_L", "toe_R" }.Select(n => bone[n]).ToArray();
 
         // Rocketbox body
         var rb = UnityEngine.Object.Instantiate(body); rb.name = "body"; rb.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
@@ -332,9 +401,9 @@ public static class ProjectBuilder
         {
             switch (n)
             {
-                case "rb_lower": return Mat("lower_" + o.kit, Color.white, 0.12f, 0, Tex + "lower_" + o.kit + ".jpg", Tex + "lower_n.jpg", true);
-                case "rb_upperA": case "rb_upperB": return Mat(n + "_" + o.kit, Color.white, 0.12f, 0, Tex + n.Substring(3) + "_" + o.kit + ".jpg", Tex + n.Substring(3) + "_n.jpg", true);
-                case "rb_headA": case "rb_headB": return Mat(n, Color.white, 0.35f, 0, Tex + n.Substring(3) + ".jpg", Tex + n.Substring(3) + "_n.jpg", true);
+                case "rb_lower": return Refine(Mat("lower_" + o.kit, Color.white, 0.12f, 0, Gen + "kit_lower_" + o.kit + ".png", Tex + "lower_n.jpg", true), null, null, true, 1.5f);
+                case "rb_upperA": case "rb_upperB": return Refine(Mat(n + "_" + o.kit, Color.white, 0.12f, 0, Gen + "kit_" + n.Substring(3) + "_" + o.kit + ".png", Tex + n.Substring(3) + "_n.jpg", true), null, "kit_" + n.Substring(3) + "_" + o.kit, true, 1.4f);
+                case "rb_headA": case "rb_headB": return Refine(Mat(n, Color.white, 0.35f, 0, Tex + n.Substring(3) + ".jpg", Tex + n.Substring(3) + "_n.jpg", true), null, "kit_" + n.Substring(3), false, 1.2f);
                 case "rb_helmet": return Mat("helmet", Hex(0x13204a), 0.88f);
                 default: Debug.LogWarning("UMP body material? " + n); return Mat("other", Color.grey);
             }
@@ -348,7 +417,14 @@ public static class ProjectBuilder
 
         PlayerRig.Bag = new Vector3(999, 0, 999);
         rig.ResetPose(); rig.Apply(); rig.Sync();
+        // fingers: a loose fist, a tight one round the bat. The arms hang here, so the palms face the hips.
+        foreach (var t in bb.Values) if (t && t.name.Contains(" Finger"))
+        {
+            bool left = t.name.Contains(" L "), thumb = t.name.Contains("Finger0"); var palm = t.position.x < 0 ? Vector3.right : Vector3.left;
+            float a = thumb ? (o.bat ? 28 : 12) : (o.bat ? 72 : left && o.glove ? 12 : 30); t.rotation = Quaternion.AngleAxis(a, Vector3.Cross(Vector3.down, palm)) * t.rotation;
+        }
         Transform H = bb["Bip01 Head"], HL = rig.map[5].body, HR = rig.map[8].body, SP = bb["Bip01 Spine2"], helm = bb["rb_helmet"];
+        if (o.v == "B" && (o.cap || o.helmet)) TuckHair(bb["rb_upperB"].GetComponent<SkinnedMeshRenderer>(), WorldBounds(helm));
         Transform Part(Transform par, string n, Material m)
         {
             var s = Prop(n); var g = new GameObject(n, typeof(MeshFilter), typeof(MeshRenderer)); g.GetComponent<MeshFilter>().sharedMesh = s.GetComponent<MeshFilter>().sharedMesh; g.GetComponent<MeshRenderer>().sharedMaterial = m;
@@ -420,7 +496,7 @@ public static class ProjectBuilder
         // light, sky, post-processing
         var sun = new GameObject("Sun").AddComponent<Light>(); sun.type = LightType.Directional; sun.color = new Color(1, 0.94f, 0.84f); sun.intensity = 1.75f; sun.shadows = LightShadows.Soft; sun.shadowStrength = 0.9f;
         sun.transform.rotation = Quaternion.LookRotation(-new Vector3(-20, 45, -25));
-        RenderSettings.sun = sun; RenderSettings.ambientMode = AmbientMode.Trilight; RenderSettings.ambientSkyColor = new Color(0.50f, 0.60f, 0.74f); RenderSettings.ambientEquatorColor = new Color(0.45f, 0.47f, 0.44f); RenderSettings.ambientGroundColor = new Color(0.26f, 0.25f, 0.17f);
+        RenderSettings.sun = sun; RenderSettings.ambientMode = AmbientMode.Trilight; RenderSettings.ambientSkyColor = new Color(0.50f, 0.60f, 0.74f); RenderSettings.ambientEquatorColor = new Color(0.45f, 0.47f, 0.44f); RenderSettings.ambientGroundColor = new Color(0.38f, 0.33f, 0.24f);
         RenderSettings.defaultReflectionMode = DefaultReflectionMode.Custom; RenderSettings.customReflectionTexture = AssetDatabase.LoadAssetAtPath<Cubemap>(Gen + "sky_reflection.asset"); RenderSettings.reflectionIntensity = 0.6f;
         RenderSettings.fog = true; RenderSettings.fogMode = FogMode.Linear; RenderSettings.fogColor = Hex(0xc3d6e4); RenderSettings.fogStartDistance = 90; RenderSettings.fogEndDistance = 330;
         string skyPath = Gen + "m_sky.mat"; var sky = AssetDatabase.LoadAssetAtPath<Material>(skyPath); if (!sky) { sky = new Material(Shader.Find("Umpire/SkyGradient")); AssetDatabase.CreateAsset(sky, skyPath); }
@@ -450,6 +526,12 @@ public static class ProjectBuilder
         // players
         var group = new GameObject("Players").transform; var props = UnityEngine.Object.Instantiate(Load("players")); var body = Load("players_rb");
         props.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+        BakeMotions(props);
+        {   // how high is the mound?
+            sc = AssetDatabase.LoadAssetAtPath<Scenario>(AssetDatabase.GUIDToAssetPath(AssetDatabase.FindAssets("t:Scenario")[0]));
+            float top = 0; var hb = new float[8]; foreach (var mf in UnityEngine.Object.FindObjectsByType<MeshFilter>(FindObjectsInactive.Exclude)) foreach (var v in mf.sharedMesh.vertices) { var w = mf.transform.TransformPoint(v); float r = M.Flat(w - sc.mound).magnitude; if (r < 4 && w.y < 1) { int b = (int)(r * 2); hb[b] = Mathf.Max(hb[b], w.y); top = Mathf.Max(top, w.y); } }
+            sc.mound.y = top; EditorUtility.SetDirty(sc); Debug.Log("UMP mound heights by half metre: " + string.Join(" ", hb.Select(x => x.ToString("0.00"))));
+        }
         var rigs = new[] {
             new Opt { id = "F1B" }, new Opt { id = "SS", v = "B" }, new Opt { id = "3B" }, new Opt { id = "2B", v = "B" }, new Opt { id = "P", v = "B" }, new Opt { id = "C", capColor = 0x1b1d22 },
             new Opt { id = "U", kit = "ump", capColor = 0x111317, glove = false }, new Opt { id = "R", kit = "away", v = "B", helmet = true, bat = true, glove = false, cap = false },
@@ -475,6 +557,85 @@ public static class ProjectBuilder
         EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
     }
     static void V2<C>(VolumeProfile p, Action<C> f) where C : VolumeComponent { var c = p.Add<C>(true); c.SetAllOverridesTo(false); f(c); c.hideFlags = HideFlags.HideInInspector | HideFlags.HideInHierarchy; AssetDatabase.AddObjectToAsset(c, p); EditorUtility.SetDirty(p); }
+    /* ---------------- cloth and skin: derived from the Rocketbox kit textures ---------------- */
+    static Texture2D Jpg(string n) { var t = new Texture2D(2, 2); t.LoadImage(File.ReadAllBytes(Tex + n + ".jpg")); return t; }
+    static bool IsSkin(Color c) { Color.RGBToHSV(c, out float h, out float s, out float v); return (h < 0.11f || h > 0.97f) && s > 0.22f && s < 0.85f && v > 0.22f; }
+    static void Rgba(string name, int n, Func<int, int, Color> f, bool srgb)
+    {
+        if (File.Exists(Gen + name)) return; var t = new Texture2D(n, n, TextureFormat.RGBA32, false); var px = new Color[n * n];
+        for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) px[y * n + x] = f(x, y);
+        t.SetPixels(px); t.Apply(); SavePng(t, name, i => { i.sRGBTexture = srgb; i.maxTextureSize = n; i.alphaIsTransparency = false; });
+    }
+    static void KitTextures()
+    {
+        // a knit: rows of small v-shaped stitches
+        float Knit(int x, int y) { float u = Mathf.Repeat(x / 16f, 1) - 0.5f, v = Mathf.Repeat(y / 16f + Mathf.Abs(u) * 0.8f, 1); return Mathf.Sin(v * Mathf.PI) * (0.6f + 0.4f * Mathf.Cos(u * 2 * Mathf.PI)); }
+        Pixels("knit_n.png", 128, 128, (x, y) => { float dx = Knit(x + 1, y) - Knit(x - 1, y), dy = Knit(x, y + 1) - Knit(x, y - 1); var n = new Vector3(-dx * 0.9f, -dy * 0.9f, 1).normalized; return new Color(n.x * 0.5f + 0.5f, n.y * 0.5f + 0.5f, n.z * 0.5f + 0.5f); }, i => { i.textureType = TextureImporterType.NormalMap; i.maxTextureSize = 128; });
+        foreach (var k in new[] { "home", "away", "ump" })
+        {
+            // the trousers were painted with clipped tones; flatten those and let the folds come from the normal map
+            var lo = Jpg("lower_" + k); var all = lo.GetPixels(); Color.RGBToHSV(lo.GetPixel(512, 512), out _, out _, out float mid);
+            var cloth = all.Where(c => { Color.RGBToHSV(c, out _, out float s, out float v); return s < 0.35f && Mathf.Abs(v - mid) < 0.35f && v > 0.14f; }).ToArray();
+            float r = cloth.Average(c => c.r), g = cloth.Average(c => c.g), b = cloth.Average(c => c.b), lum = (r + g + b) / 3;
+            Debug.Log($"UMP trousers {k}: {r:0.00} {g:0.00} {b:0.00} from {cloth.Length}"); if (k == "home") { r = 0.90f; g = 0.885f; b = 0.85f; lum = 0.88f; }
+            Rgba("kit_lower_" + k + ".png", 1024, (x, y) => { var c = all[y * 1024 + x]; float l = (c.r + c.g + c.b) / 3; Color.RGBToHSV(c, out _, out float s, out float v); float w = s < 0.35f ? Mathf.Clamp01((v - 0.12f) / 0.08f) : 0; float q = 1 + Mathf.Clamp((l - lum) / lum, -0.5f, 0.5f) * 0.28f; return Color.Lerp(c, new Color(r * q, g * q, b * q), w); }, true);
+            foreach (var m in new[] { "A", "B" })
+            {
+                var up = Jpg("upper" + m + "_" + k); var p = up.GetPixels(); int N = up.width;
+                bool Arm(int x, int y) => y < N * 0.42f && (x < N * 0.30f || x > N * 0.70f);
+                var arm = p.Where((c, i) => Arm(i % N, i / N) && IsSkin(c)).ToArray(); var skin = new Color(arm.Average(c => c.r), arm.Average(c => c.g), arm.Average(c => c.b));
+                bool Forearm(int x, int y) => y > N * 0.2f && y < N * 0.42f && (x < N * 0.22f || x > N * 0.78f);
+                for (int i = 0; i < p.Length; i++) { Color.RGBToHSV(p[i], out _, out float s, out float v); if (Forearm(i % N, i / N) && s < 0.22f && v > 0.5f) p[i] = skin; }
+                Rgba("kit_upper" + m + "_" + k + ".png", N, (x, y) => { var c = p[y * N + x]; c.a = 1; return c; }, true);
+                // smoothness in alpha, cloth mask in alpha of a second map, skin glow
+                Rgba("kit_upper" + m + "_" + k + "_s.png", 512, (x, y) => new Color(0, 0, 0, IsSkin(p[y * N / 512 * N + x * N / 512]) ? 0.42f : 0.1f), false);
+                Rgba("kit_upper" + m + "_" + k + "_m.png", 512, (x, y) => new Color(0, 0, 0, IsSkin(p[y * N / 512 * N + x * N / 512]) ? 0 : 1), false);
+                Rgba("kit_upper" + m + "_" + k + "_e.png", 512, (x, y) => { var c = p[y * N / 512 * N + x * N / 512]; return IsSkin(c) ? new Color(c.r, c.g * 0.62f, c.b * 0.48f) : Color.black; }, true);
+            }
+        }
+        foreach (var h in new[] { "headA", "headB" })
+        {
+            var t = Jpg(h); var p = t.GetPixels(); int N = t.width;
+            Rgba("kit_" + h + "_s.png", 512, (x, y) => new Color(0, 0, 0, IsSkin(p[y * N / 512 * N + x * N / 512]) ? 0.44f : 0.18f), false);
+            Rgba("kit_" + h + "_e.png", 512, (x, y) => { var c = p[y * N / 512 * N + x * N / 512]; return IsSkin(c) ? new Color(c.r, c.g * 0.62f, c.b * 0.48f) : Color.black; }, true);
+        }
+    }
+    static Material Refine(Material m, string bas, string maps, bool knit, float bump)
+    {
+        if (bas != null) m.SetTexture("_BaseMap", T(Gen + bas + ".png")); m.SetFloat("_BumpScale", bump);
+        if (maps != null)
+        {
+            m.SetTexture("_MetallicGlossMap", T(Gen + maps + "_s.png")); m.EnableKeyword("_METALLICSPECGLOSSMAP"); m.SetFloat("_Smoothness", 1);
+            m.EnableKeyword("_EMISSION"); m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeDirectEmission; m.SetTexture("_EmissionMap", T(Gen + maps + "_e.png")); m.SetColor("_EmissionColor", Color.white * 0.09f);
+            if (knit) m.SetTexture("_DetailMask", T(Gen + maps + "_m.png"));
+        }
+        if (knit) { m.SetTexture("_DetailNormalMap", T(Gen + "knit_n.png")); m.SetTextureScale("_DetailAlbedoMap", Vector2.one * 64); m.SetFloat("_DetailNormalMapScale", 0.4f); m.EnableKeyword("_DETAIL_MULX2"); }
+        EditorUtility.SetDirty(m); return m;
+    }
+    // the long hair of body B stands out under a cap: draw it in to the skull
+    static Mesh tucked;
+    static void TuckHair(SkinnedMeshRenderer r, Bounds helm)
+    {
+        if (!tucked)
+        {
+            var src = r.sharedMesh; var m = UnityEngine.Object.Instantiate(src); m.name = "upperB_tucked"; var vs = m.vertices; var uv = m.uv; var bw = m.boneWeights; var bp = m.bindposes; var bones = r.bones; var tex = Jpg("headB"); int sub = -1;
+            for (int i = 0; i < r.sharedMaterials.Length; i++) if (r.sharedMaterials[i].name.Contains("head")) sub = i;
+            float rx = helm.extents.x * 0.79f; var c = new Vector3(helm.center.x, helm.max.y - rx * 1.2f, helm.min.z + rx * 1.25f); int moved = 0; float far = 0;
+            var head = new HashSet<int>(m.GetTriangles(sub)); Matrix4x4 B(int i) => bones[i].localToWorldMatrix * bp[i];
+            foreach (int i in head)
+            {
+                var mx = new Matrix4x4(); Matrix4x4[] ms = { B(bw[i].boneIndex0), B(bw[i].boneIndex1), B(bw[i].boneIndex2), B(bw[i].boneIndex3) }; float[] ws = { bw[i].weight0, bw[i].weight1, bw[i].weight2, bw[i].weight3 };
+                for (int e = 0; e < 16; e++) mx[e] = ms[0][e] * ws[0] + ms[1][e] * ws[1] + ms[2][e] * ws[2] + ms[3][e] * ws[3];
+                var w = mx.MultiplyPoint3x4(vs[i]); var px = tex.GetPixelBilinear(uv[i].x, uv[i].y); if (px.grayscale > 0.25f || (w.z > c.z + rx * 0.75f && w.y < c.y + rx * 0.1f)) continue;
+                var d = w - c; var n = new Vector3(d.x / rx, d.y / (rx * 1.1f), d.z / (rx * 1.12f)); if (d.y < 0) n *= 1.12f; far = Mathf.Max(far, n.magnitude); if (n.magnitude <= 1) continue;
+                vs[i] = mx.inverse.MultiplyPoint3x4(c + d / n.magnitude); moved++;
+            }
+            m.vertices = vs; m.RecalculateNormals(); var keep = src.normals; var nn = m.normals; for (int i = 0; i < nn.Length; i++) if (!head.Contains(i)) nn[i] = keep[i]; m.normals = nn;
+            Debug.Log($"UMP hair tucked: {moved} of {head.Count}, farthest {far:0.00}"); string path = Gen + "upperB_tucked.asset"; AssetDatabase.DeleteAsset(path); AssetDatabase.CreateAsset(m, path); tucked = m;
+        }
+        r.sharedMesh = tucked;
+    }
+
     static void Pixels2Dust()
     {
         if (File.Exists(Gen + "dust.png")) return; var t = new Texture2D(64, 64, TextureFormat.RGBA32, false);
@@ -496,7 +657,20 @@ public static class ProjectBuilder
             UnityEngine.Random.InitState(seed); int idx = done.Count == 0 ? 0 : 9; var p = new PlayModel(g.scenario, fig, g.ball, g.trail, g.dust, idx, true); if (!done.Add(p.kind)) continue;
             void At(string n, float t, bool replay) { p.Tick(t); if (replay) p.ReplayCam(g.cam); else p.LiveCam(g.cam, t); Shot(p.kind + "_" + n); }
             if (done.Count == 1) { p.Tick(p.tStart); Shot("title"); At("1start", p.tStart, false); At("2field", p.tField, false); }
+            if (done.Count == 1) { foreach (var (n, t, pos, look) in new[] { ("a_pitch", p.tPitch, new Vector3(3, 1.6f, 13), g.scenario.mound + Vector3.up), ("b_stance", p.tPitch, new Vector3(-2.5f, 1.5f, 3.2f), new Vector3(1, 1, 0)), ("c_hit", p.tHit, new Vector3(-2.5f, 1.5f, 3.2f), new Vector3(1, 1, 0)), ("k_1b", p.tR, g.scenario.Bag + new Vector3(1.6f, 1.5f, -1.8f), g.scenario.Bag + Vector3.up * 1.25f), ("k_pitcher", 0f, g.scenario.mound + new Vector3(0.8f, 1.6f, -1.7f), g.scenario.mound + Vector3.up * 1.35f), ("k_bat", p.tPitch, new Vector3(-0.2f, 1.6f, 1.6f), new Vector3(0.9f, 1.35f, 0)), ("d_run0", p.tS + 0.35f, new Vector3(-1, 1.5f, 5), new Vector3(1.5f, 1, 1)), ("e_throw", 0f, p.th.field + new Vector3(3, 1.6f, -3), p.th.field + Vector3.up) }) { p.Tick(t); PlayModel.Set(g.cam, pos, look, 45); Shot("m_" + n); } for (int q = 0; q < 6; q++) At("r" + q, p.tR + (q - 3) * 0.12f, true); }
             At("3catch", p.tB - 0.05f, false); At("4freeze", p.tFreeze, false); At("5replay", Mathf.Min(p.tK, p.tR), true);
+        }
+        // do the runner and the first baseman touch?
+        string[] jn = Bones.Select(b => b.n).ToArray(); var rad = jn.Select(n => n == "torso" ? 0.17f : n == "pelvis" ? 0.15f : n == "head" ? 0.12f : n.StartsWith("sh") || n.StartsWith("hip") ? 0.1f : 0.06f).ToArray();
+        for (int seed = 1; seed < 40; seed++)
+        {
+            UnityEngine.Random.InitState(seed); var p = new PlayModel(g.scenario, fig, g.ball, g.trail, g.dust, 9, true); float worst = 9; string what = "";
+            for (float t = p.tR - 0.5f; t < p.tFreeze; t += 0.03f)
+            {
+                p.Tick(t); var a = fig["R"].map; var b = fig["F1B"].map;
+                for (int i = 0; i < a.Length; i++) for (int j = 0; j < b.Length; j++) { float d = Vector3.Distance(a[i].body.position, b[j].body.position) - rad[i] - rad[j]; if (d < worst) { worst = d; what = $"{jn[i]}/{jn[j]} at {t - p.tR:0.00}"; } }
+            }
+            Debug.Log($"UMP gap {seed} {p.kind} delta {p.delta:0.000}: {worst:0.00} m {what}");
         }
         Debug.Log("UMP stills " + string.Join(",", done));
     }

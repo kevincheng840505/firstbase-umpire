@@ -17,7 +17,7 @@ MonoBehaviour:
   targetBase: {x: 19.4, y: 0, z: 19.4}
   fromBase: {x: 0, y: 0, z: 0}
   nextBase: {x: 0, y: 0, z: 38.8}
-  mound: {x: 0, y: 0, z: 18.4}
+  mound: {x: 0, y: 0.27, z: 18.4}
   bagHeight: 0.06
   bagHalf: 0.19
   runnerOrigin: {x: 0.95, y: 0, z: 0.15}

@@ -15,3 +15,7 @@
 *.user
 
 /[Dd]ata/
+
+# Mixamo source clips may not be redistributed as files; the baked result is Assets/Generated/Motions.asset
+/Assets/Mixamo/
+/Assets/Mixamo.meta

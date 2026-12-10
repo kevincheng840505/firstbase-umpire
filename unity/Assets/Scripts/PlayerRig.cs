@@ -16,6 +16,7 @@ public class PlayerRig : MonoBehaviour
     public Transform[] tip = new Transform[2];
     public Transform[] soles = new Transform[0];
     public Leg[] legs = new Leg[2];
+    public Transform[] loose = new Transform[0]; public MotionSet motions; public Transform[] joints;   // joints: the rig bones in MotionSet order
     public float thighLen, shinLen, hipY, restToeY;
 
     [NonSerialized] public Vector3 eTorso, eHead, ePelvis;
@@ -25,6 +26,7 @@ public class PlayerRig : MonoBehaviour
     public static Vector3 Bag, AxisA = Vector3.right, AxisB = Vector3.forward;
     public static float BagHeight = 0.06f, BagHalf = 0.2f;
 
+    public static Vector3 Mound; public static float MoundTop;
     static float Deg(float x) => x * Mathf.Rad2Deg;
     public static Quaternion Q(Vector3 e) => Quaternion.AngleAxis(Deg(e.x), Vector3.right) * Quaternion.AngleAxis(-Deg(e.y), Vector3.up) * Quaternion.AngleAxis(-Deg(e.z), Vector3.forward);
 
@@ -49,12 +51,26 @@ public class PlayerRig : MonoBehaviour
             hip[i].localRotation = Q(eHip[i]); kn[i].localRotation = Q(eKn[i]);
             y = Mathf.Max(y, -hipY + thighLen * Mathf.Cos(eHip[i].x) + shinLen * Mathf.Cos(eHip[i].x + eKn[i].x));
         }
+        foreach (var j in loose) if (j) j.localRotation = Quaternion.identity;
         var p = pelvis.localPosition; p.y = y; pelvis.localPosition = p;
     }
 
+    /// <summary>Blends a baked clip over the pose that was applied last.</summary>
+    public void Motion(string clip, float time, float w = 1)
+    {
+        var c = motions ? motions.Get(clip) : null; if (c == null || w <= 0) return;
+        float x = time * c.fps; int n = c.frames - 1;
+        x = c.loop ? Mathf.Repeat(x, n) : Mathf.Clamp(x, 0, n);
+        int a = Mathf.Min((int)x, n - 1); float k = x - a;
+        for (int j = 0; j < joints.Length; j++)
+            joints[j].localRotation = Quaternion.Slerp(joints[j].localRotation, Quaternion.Slerp(c.rot[a * MotionSet.Joints + j], c.rot[(a + 1) * MotionSet.Joints + j], k), w);
+        var p = pelvis.localPosition; p.y = Mathf.Lerp(p.y, Mathf.Lerp(c.hip[a], c.hip[a + 1], k) * (thighLen + shinLen) - hipY, w); pelvis.localPosition = p;
+    }
+    public MotionSet.Clip Clip(string n) => motions ? motions.Get(n) : null;
+
     public void Place(Vector3 pos, float heading)
     {
-        pos.y = 0;
+        pos.y = MoundTop * M.Ease((2.6f - M.Flat(pos - Mound).magnitude) / 1.8f);
         transform.SetPositionAndRotation(pos, Quaternion.Euler(0, Deg(heading), 0));
         Sync();
     }
@@ -141,6 +157,8 @@ public class PlayerRig : MonoBehaviour
     }
     public void Run(float phi, float amt = 1)
     {
+        var mc = Clip("run");
+        if (mc != null) { Stand(); Motion("run", mc.key + phi / (2 * Mathf.PI) * mc.Length, amt); return; }
         ResetPose();
         float s = Mathf.Sin(phi), c = Mathf.Cos(phi);
         eHip[R].x = -(0.5f * s + 0.3f) * amt; eHip[L].x = (0.5f * s - 0.3f) * amt;
@@ -200,6 +218,20 @@ public class PlayerRig : MonoBehaviour
         eHip[L].z = 0.22f; eHip[R].z = -0.22f; eTorso.x = 0.3f + 0.5f * u; eHead.x = -0.2f - 0.35f * u;
         eSh[L].x = -(1.35f - 0.3f * u); eEl[L].x = -0.25f; eSh[R].x = -(1.1f - 0.25f * u); eEl[R].x = -0.9f;
         Apply();
+    }
+    /// <summary>Batting stance, then the swing; u = seconds after contact.</summary>
+    public void Batter(float u)
+    {
+        var c = Clip("hit"); if (c == null) return;
+        Motion("batIdle", u, 1); Motion("hit", c.key + u, M.Ease((u + c.key) / 0.3f));
+    }
+    /// <summary>Puts the bat in the batter's hands.</summary>
+    public void Grip()
+    {
+        if (!bat || Clip("hit") == null) return;
+        // both thumbs point up the handle; a thumb is the +Z of a hand joint
+        Vector3 l = map[5].body.position, r = map[8].body.position, d = (joints[5].forward + joints[8].forward).normalized;
+        bat.SetPositionAndRotation((l + r) / 2 - d * 0.1f - (joints[5].up + joints[8].up) * 0.04f, Quaternion.FromToRotation(Vector3.up, d));
     }
     public void Swing(float u)
     {
