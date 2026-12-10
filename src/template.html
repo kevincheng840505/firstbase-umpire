@@ -46,7 +46,8 @@
         <div class="t-kicker">FIRST BASE UMPIRE CHALLENGE</div>
         <h1>SAFE <i>or</i> OUT</h1>
         <p class="t-sub">你就是一壘審。<br>球先進手套，還是腳先踩到壘包？<br>聽聲音、看腳步，10 球定勝負。</p>
-        <button class="big-btn" id="btnStart" disabled>載入球場模型中…</button>
+        <button class="big-btn" id="btnStart">開始挑戰</button>
+        <div class="t-load" id="tLoad">球場載入中…</div>
         <div class="t-best" id="tBest"></div>
       </div>
     </div>
@@ -109,6 +110,17 @@
   <div class="toast" id="toast"></div>
 </div>
 <script>
+// the start button works from the first paint: pressed before the models are in, the game starts once they are
+(function () {
+  var b = document.getElementById('btnStart');
+  b.onclick = function () {
+    window.__startQueued = true; b.disabled = true; b.textContent = '準備中…';
+    // browsers only unlock sound during a tap, so open the audio now rather than when the game gets going
+    try { var AC = window.AudioContext || window.webkitAudioContext; if (AC) window.__actx = new AC(); } catch (e) { /* no sound */ }
+  };
+})();
+</script>
+<script>
 /*__THREE__*/
 </script>
 <script>
@@ -121,14 +133,43 @@
 /*__GAME__*/
 </script>
 <script>
-(function () {
-  var loader = new THREE.GLTFLoader();
-  function buf(b64) { var s = atob(b64), a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a.buffer; }
-  function parse(b64) { return new Promise(function (ok, no) { loader.parse(buf(b64), '', function (g) { ok(g.scene); }, no); }); }
-  Promise.all([parse(window.__GLB.players), parse(window.__GLB.stadium), parse(window.__GLB.players_rb)]).then(function (r) {
-    window.__MODELS = { players: r[0], stadium: r[1], players_rb: r[2] };
+// load the models in the background, in slices, so the page keeps responding (no fetch: it has to run from file://)
+(async function () {
+  var $ = function (id) { return document.getElementById(id); };
+  function breathe() { return new Promise(function (ok) { setTimeout(ok, 0); }); }
+  try {
+    var GLB = window.__GLB, names = Object.keys(GLB), loader = new THREE.GLTFLoader(), models = {}, done = 0;
+    var total = names.reduce(function (n, k) { return n + GLB[k].length; }, 0);
+    var decode = async function (b64) {
+      var SLICE = 1 << 18;                       // base64 characters, a multiple of 4
+      var out = new Uint8Array(b64.length / 4 * 3 - (b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0)), at = 0, lap = performance.now();
+      for (var i = 0; i < b64.length; i += SLICE) {
+        var s = atob(b64.slice(i, i + SLICE));
+        for (var j = 0; j < s.length; j++) out[at++] = s.charCodeAt(j);
+        done += SLICE;
+        if (performance.now() - lap > 12) {
+          $('tLoad').textContent = '球場載入中… ' + Math.min(99, Math.round(done / total * 100)) + '%';
+          await breathe(); lap = performance.now();
+        }
+      }
+      return out.buffer;
+    };
+    var field = new Image(); field.src = window.__FIELD;
+    var fieldReady = field.decode(); fieldReady.catch(function () {});   // awaited (and reported) below
+    for (var k of names) {
+      var bytes = await decode(GLB[k]); GLB[k] = '';
+      models[k] = await new Promise(function (ok, no) { loader.parse(bytes, '', function (g) { ok(g.scene); }, no); });
+      await breathe();
+    }
+    await fieldReady;
+    models.field = field; window.__MODELS = models; window.__GLB = window.__FIELD = null;
     window.__startGame();
-  }).catch(function (e) { document.getElementById('btnStart').textContent = '模型載入失敗'; console.error(e); });
+    $('tLoad').textContent = '';
+    if (window.__startQueued) $('btnStart').onclick();
+  } catch (e) {
+    console.error(e);
+    $('btnStart').disabled = true; $('btnStart').textContent = '模型載入失敗'; $('tLoad').textContent = '';
+  }
 })();
 </script>
 </body>

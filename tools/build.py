@@ -52,6 +52,7 @@ def model_bytes(name):
 models = 'window.__GLB={' + ','.join(
     f'{name}:"' + base64.b64encode(model_bytes(name)).decode() + '"'
     for name in ('players', 'stadium', 'players_rb')) + '};'
+models += 'window.__FIELD="data:image/webp;base64,' + base64.b64encode((root / 'assets/textures/field.webp').read_bytes()).decode() + '";'
 
 out = (tpl.replace('/*__CSS__*/', css).replace('/*__THREE__*/', three)
        .replace('/*__GLTF__*/', gltf.replace('</script', '<\\/script'))

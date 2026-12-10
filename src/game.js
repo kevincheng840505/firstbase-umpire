@@ -80,84 +80,10 @@ const cam = new T.PerspectiveCamera(50, 1, 0.05, 600);
 const camA = new T.PerspectiveCamera(30, 4 / 3, 0.02, 300);
 const camB = new T.PerspectiveCamera(30, 4 / 3, 0.02, 300);
 
-/* ---------------- ground texture (drawn in metres) ---------------- */
-function fieldTexture() {
-  const S = 2048, X0 = -70, Z0 = -30, W = 140, k = S / W;
-  const c = document.createElement('canvas'); c.width = c.height = S;
-  const g = c.getContext('2d');
-  g.setTransform(k, 0, 0, k, -X0 * k, -Z0 * k);
-  // grass with mowing pattern
-  g.fillStyle = '#41762f'; g.fillRect(X0, Z0, W, W);
-  g.save(); g.rotate(Math.PI / 4);   // mowing: soft-edged stripes both ways
-  for (let i = -30; i < 30; i++) {
-    const gr = g.createLinearGradient(i * 6, 0, i * 6 + 6, 0);
-    gr.addColorStop(0, 'rgba(120,170,80,0)'); gr.addColorStop(0.15, 'rgba(120,170,80,0.13)'); gr.addColorStop(0.85, 'rgba(120,170,80,0.13)'); gr.addColorStop(1, 'rgba(120,170,80,0)');
-    if (i & 1) { g.fillStyle = gr; g.fillRect(i * 6, -200, 6, 400); }
-    const gz = g.createLinearGradient(0, i * 6, 0, i * 6 + 6);
-    gz.addColorStop(0, 'rgba(20,50,10,0)'); gz.addColorStop(0.2, 'rgba(20,50,10,0.08)'); gz.addColorStop(0.8, 'rgba(20,50,10,0.08)'); gz.addColorStop(1, 'rgba(20,50,10,0)');
-    if (i & 1) { g.fillStyle = gz; g.fillRect(-200, i * 6, 400, 6); }
-  }
-  g.restore();
-  for (let i = 0; i < 900; i++) {   // uneven turf: large soft patches
-    const x = X0 + Math.random() * W, z = Z0 + Math.random() * W, r = rand(1.5, 5);
-    const gr = g.createRadialGradient(x, z, 0, x, z, r);
-    const dark = Math.random() < 0.5;
-    gr.addColorStop(0, dark ? 'rgba(25,45,15,0.12)' : 'rgba(150,170,90,0.08)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = gr; g.fillRect(x - r, z - r, 2 * r, 2 * r);
-  }
-  const DIRT = '#a8693f';
-  // dirt arc
-  g.save();
-  g.beginPath(); g.moveTo(0, -1.8); g.lineTo(62, 60.2); g.lineTo(-62, 60.2); g.closePath(); g.clip();
-  g.fillStyle = DIRT; g.beginPath(); g.arc(0, 18.4, 29, 0, Math.PI * 2); g.fill();
-  g.restore();
-  // infield grass
-  const cx = 0, cz = 19.4, s = 0.925;
-  g.fillStyle = '#438534';
-  g.beginPath();
-  [[0, 0], [19.4, 19.4], [0, 38.8], [-19.4, 19.4]].forEach(([x, z], i) => {
-    const px = cx + (x - cx) * s, pz = cz + (z - cz) * s; i ? g.lineTo(px, pz) : g.moveTo(px, pz);
-  });
-  g.closePath(); g.fill();
-  // cutouts
-  g.fillStyle = DIRT;
-  for (const [x, z, r] of [[0, 0, 3.96], [0, 18.4, 2.74], [19.4, 19.4, 2.9], [0, 38.8, 2.9], [-19.4, 19.4, 2.9]]) {
-    g.beginPath(); g.arc(x, z, r, 0, Math.PI * 2); g.fill();
-  }
-  // dirt: raked patches, darker worn paths along the baselines and around the bags
-  g.save();
-  g.beginPath(); g.moveTo(0, -1.8); g.lineTo(62, 60.2); g.lineTo(-62, 60.2); g.closePath(); g.clip();
-  for (let i = 0; i < 700; i++) {
-    const x = rand(-30, 30), z = rand(-4, 48), r = rand(0.6, 2.5);
-    const gr = g.createRadialGradient(x, z, 0, x, z, r);
-    gr.addColorStop(0, Math.random() < 0.55 ? 'rgba(90,45,20,0.10)' : 'rgba(225,170,120,0.08)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = gr; g.fillRect(x - r, z - r, 2 * r, 2 * r);
-  }
-  g.restore();
-  for (const [ax, az, bx, bz] of [[0, 0, 19.4, 19.4], [19.4, 19.4, 0, 38.8], [0, 38.8, -19.4, 19.4], [-19.4, 19.4, 0, 0]]) {
-    g.strokeStyle = 'rgba(80,40,18,0.10)'; g.lineWidth = 0.9; g.beginPath(); g.moveTo(ax, az); g.lineTo(bx, bz); g.stroke();
-  }
-  for (const [x, z] of [[19.4, 19.4], [0, 38.8], [-19.4, 19.4], [0, 0], [0, 18.4]]) {
-    const gr = g.createRadialGradient(x, z, 0, x, z, 2.2); gr.addColorStop(0, 'rgba(70,35,15,0.16)'); gr.addColorStop(1, 'rgba(70,35,15,0)');
-    g.fillStyle = gr; g.fillRect(x - 2.2, z - 2.2, 4.4, 4.4);
-  }
-  // speckle
-  for (let i = 0; i < 60000; i++) {
-    const x = X0 + Math.random() * W, z = Z0 + Math.random() * W;
-    g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.06)';
-    g.fillRect(x, z, 0.12, 0.12);
-  }
-  // chalk
-  g.strokeStyle = '#f4f2ea'; g.lineWidth = 0.09;
-  g.beginPath(); g.moveTo(0, 0); g.lineTo(70, 70); g.moveTo(0, 0); g.lineTo(-70, 70); g.stroke();
-  // batter's boxes (rotated 45deg with the diamond: draw in home-plate frame)
-  g.save(); g.translate(0, 0.3); g.lineWidth = 0.076;
-  g.strokeRect(-1.97, -0.9, 1.22, 1.83); g.strokeRect(0.75, -0.9, 1.22, 1.83);
-  g.restore();
-  // running lane (last half of the 1B line, foul side)
-  const a = HOME.clone().lerp(B1, 0.5), o = FOUL.clone().multiplyScalar(0.91);
-  g.beginPath(); g.moveTo(a.x + o.x, a.z + o.z); g.lineTo(B1.x + o.x, B1.z + o.z); g.lineTo(B1.x, B1.z); g.stroke();
-  const tx = new T.CanvasTexture(c);
+/* ---------------- ground: the painted field, baked by tools/bake_field.py ---------------- */
+function fieldMesh() {
+  const X0 = -70, Z0 = -30, W = 140;                // the image covers this square, in metres
+  const tx = new T.Texture(window.__MODELS.field); tx.needsUpdate = true;
   tx.colorSpace = T.SRGBColorSpace;
   tx.anisotropy = renderer.capabilities.getMaxAnisotropy();
   const fm = new T.MeshStandardMaterial({ map: tx, roughness: 0.95 });
@@ -181,7 +107,7 @@ function fieldTexture() {
   m.receiveShadow = true;
   return m;
 }
-scene.add(fieldTexture());
+scene.add(fieldMesh());
 { // outer grass (beyond texture)
   const m = new T.Mesh(new T.CircleGeometry(160, 64), new T.MeshStandardMaterial({ color: 0x3e7a33, roughness: 1 }));
   m.rotation.x = -Math.PI / 2; m.position.set(0, -0.02, 35); scene.add(m);
@@ -968,7 +894,7 @@ let actx = null, master = null, noiseBuf = null, soundOn = store.get('fbu-sound'
 function initAudio() {
   if (actx) { if (actx.state === 'suspended') actx.resume(); return; }
   const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
-  actx = new AC(); master = actx.createGain(); master.gain.value = soundOn ? 1 : 0; master.connect(actx.destination);
+  actx = window.__actx || new AC(); master = actx.createGain(); master.gain.value = soundOn ? 1 : 0; master.connect(actx.destination);
   noiseBuf = actx.createBuffer(1, actx.sampleRate * 2, actx.sampleRate);
   const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   // crowd bed
