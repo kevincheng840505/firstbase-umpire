@@ -43,6 +43,19 @@ jobs:
         uses: actions/upload-pages-artifact@v3
         with:
           path: .
+      # deploy-pages looks the artifact up through the Actions API, which can
+      # lag the upload by a few seconds and then fail with "0 artifacts found".
+      # Poll until it is visible instead of racing it.
+      - name: Wait for the Pages artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 30); do
+            n=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" --jq '.artifacts | map(select(.name == "github-pages")) | length')
+            if [ "$n" = "1" ]; then echo "artifact visible"; exit 0; fi
+            echo "waiting for artifact ($i/30), found $n"; sleep 10
+          done
+          echo "artifact never became visible" >&2; exit 1
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
