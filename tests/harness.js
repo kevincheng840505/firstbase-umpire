@@ -119,7 +119,7 @@ async function boot(opts = {}) {
     skip(ms) { now += ms; },
     hide() { document.hidden = true; (docL.visibilitychange || []).forEach(f => f()); },
     show() { document.hidden = false; (docL.visibilitychange || []).forEach(f => f()); },
-    key(key) { (winL.keydown || []).forEach(f => f({ key, preventDefault() {} })); },
+    key(key, target) { (winL.keydown || []).forEach(f => f({ key, target, preventDefault() {} })); },
     goLive() { live = true; },
     seed(n) { vm.runInContext('Math.random = __r;', Object.assign(ctx, { __r: seeded(n) })); },
   };
