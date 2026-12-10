@@ -47,7 +47,6 @@
         <h1>SAFE <i>or</i> OUT</h1>
         <p class="t-sub">你就是一壘審。<br>球先進手套，還是腳先踩到壘包？<br>聽聲音、看腳步，10 球定勝負。</p>
         <button class="big-btn" id="btnStart" disabled>載入球場模型中…</button>
-        <button class="ghost-btn lb-only" id="btnBoardTitle">🏆 排行榜</button>
         <div class="t-best" id="tBest"></div>
       </div>
     </div>
@@ -64,12 +63,8 @@
           <div><label>最佳紀錄</label><b id="smBest">0</b></div>
         </div>
         <div class="sm-new" id="smNew">新紀錄！</div>
-        <div class="lb-submit lb-only" id="lbSubmit">
-          <div class="lb-row"><input id="lbName" maxlength="12" placeholder="輸入暱稱上傳排行榜" autocomplete="off" enterkeyhint="send"><button class="lb-send" id="lbSend">上傳</button></div>
-          <div class="lb-msg" id="lbMsg"></div>
-        </div>
         <button class="big-btn" id="btnAgain">再挑戰一次</button>
-        <div class="sm-btns"><button class="ghost-btn" id="btnShare">分享成績</button><button class="ghost-btn lb-only" id="btnBoard">🏆 排行榜</button></div>
+        <button class="ghost-btn" id="btnShare">分享成績</button>
       </div>
     </div>
   </section>
@@ -109,15 +104,6 @@
       </ol>
       <p class="credits">球員模型：Microsoft Rocketbox（MIT）。打擊頭盔："Baseball Helmet" by Microsoft，Sketchfab，CC BY 4.0。</p>
       <button class="big-btn" id="btnHelpClose">知道了</button>
-    </div>
-  </div>
-  <div class="modal hidden" id="board">
-    <div class="modal-card board-card">
-      <h2>🏆 一壘審排行榜</h2>
-      <div class="lb-tabs" id="lbTabs"><button data-p="day">今日</button><button data-p="week">本週</button><button data-p="all" class="on">總排行</button></div>
-      <ol class="lb-list" id="lbList"></ol>
-      <p class="lb-note">每個暱稱只列最佳成績。不用註冊，暱稱人人都能取，請別冒用別人的名字。</p>
-      <button class="big-btn" id="btnBoardClose">關閉</button>
     </div>
   </div>
   <div class="toast" id="toast"></div>

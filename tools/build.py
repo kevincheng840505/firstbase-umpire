@@ -5,7 +5,7 @@ import base64, pathlib, re
 root = pathlib.Path(__file__).resolve().parent.parent
 tpl = (root / 'src/template.html').read_text(encoding='utf-8')
 css = (root / 'src/style.css').read_text(encoding='utf-8')
-game = (root / 'src/leaderboard.js').read_text(encoding='utf-8') + '\n' + (root / 'src/game.js').read_text(encoding='utf-8')
+game = (root / 'src/game.js').read_text(encoding='utf-8')
 three = (root / 'vendor/three.module.min.js').read_text(encoding='utf-8')
 
 # turn the ES module's trailing `export{a as B,...};` into `window.THREE={B:a,...}`
