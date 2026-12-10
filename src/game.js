@@ -34,6 +34,7 @@ renderer.toneMapping = T.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = T.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false;          // once per frame, see render(): the replay insets reuse the main view's shadows
 
 const scene = new T.Scene();
 const SKY_FOG = 0xc9dbe6;
@@ -69,7 +70,7 @@ const sun = new T.DirectionalLight(0xfff0d8, 2.6);
 sun.position.copy(B1).add(V(20, 45, -25));
 sun.target.position.copy(B1);
 sun.castShadow = true;
-sun.shadow.mapSize.set(4096, 4096);
+sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 140 });
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.02;
@@ -79,84 +80,10 @@ const cam = new T.PerspectiveCamera(50, 1, 0.05, 600);
 const camA = new T.PerspectiveCamera(30, 4 / 3, 0.02, 300);
 const camB = new T.PerspectiveCamera(30, 4 / 3, 0.02, 300);
 
-/* ---------------- ground texture (drawn in metres) ---------------- */
-function fieldTexture() {
-  const S = 2048, X0 = -70, Z0 = -30, W = 140, k = S / W;
-  const c = document.createElement('canvas'); c.width = c.height = S;
-  const g = c.getContext('2d');
-  g.setTransform(k, 0, 0, k, -X0 * k, -Z0 * k);
-  // grass with mowing pattern
-  g.fillStyle = '#41762f'; g.fillRect(X0, Z0, W, W);
-  g.save(); g.rotate(Math.PI / 4);   // mowing: soft-edged stripes both ways
-  for (let i = -30; i < 30; i++) {
-    const gr = g.createLinearGradient(i * 6, 0, i * 6 + 6, 0);
-    gr.addColorStop(0, 'rgba(120,170,80,0)'); gr.addColorStop(0.15, 'rgba(120,170,80,0.13)'); gr.addColorStop(0.85, 'rgba(120,170,80,0.13)'); gr.addColorStop(1, 'rgba(120,170,80,0)');
-    if (i & 1) { g.fillStyle = gr; g.fillRect(i * 6, -200, 6, 400); }
-    const gz = g.createLinearGradient(0, i * 6, 0, i * 6 + 6);
-    gz.addColorStop(0, 'rgba(20,50,10,0)'); gz.addColorStop(0.2, 'rgba(20,50,10,0.08)'); gz.addColorStop(0.8, 'rgba(20,50,10,0.08)'); gz.addColorStop(1, 'rgba(20,50,10,0)');
-    if (i & 1) { g.fillStyle = gz; g.fillRect(-200, i * 6, 400, 6); }
-  }
-  g.restore();
-  for (let i = 0; i < 900; i++) {   // uneven turf: large soft patches
-    const x = X0 + Math.random() * W, z = Z0 + Math.random() * W, r = rand(1.5, 5);
-    const gr = g.createRadialGradient(x, z, 0, x, z, r);
-    const dark = Math.random() < 0.5;
-    gr.addColorStop(0, dark ? 'rgba(25,45,15,0.12)' : 'rgba(150,170,90,0.08)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = gr; g.fillRect(x - r, z - r, 2 * r, 2 * r);
-  }
-  const DIRT = '#a8693f';
-  // dirt arc
-  g.save();
-  g.beginPath(); g.moveTo(0, -1.8); g.lineTo(62, 60.2); g.lineTo(-62, 60.2); g.closePath(); g.clip();
-  g.fillStyle = DIRT; g.beginPath(); g.arc(0, 18.4, 29, 0, Math.PI * 2); g.fill();
-  g.restore();
-  // infield grass
-  const cx = 0, cz = 19.4, s = 0.925;
-  g.fillStyle = '#438534';
-  g.beginPath();
-  [[0, 0], [19.4, 19.4], [0, 38.8], [-19.4, 19.4]].forEach(([x, z], i) => {
-    const px = cx + (x - cx) * s, pz = cz + (z - cz) * s; i ? g.lineTo(px, pz) : g.moveTo(px, pz);
-  });
-  g.closePath(); g.fill();
-  // cutouts
-  g.fillStyle = DIRT;
-  for (const [x, z, r] of [[0, 0, 3.96], [0, 18.4, 2.74], [19.4, 19.4, 2.9], [0, 38.8, 2.9], [-19.4, 19.4, 2.9]]) {
-    g.beginPath(); g.arc(x, z, r, 0, Math.PI * 2); g.fill();
-  }
-  // dirt: raked patches, darker worn paths along the baselines and around the bags
-  g.save();
-  g.beginPath(); g.moveTo(0, -1.8); g.lineTo(62, 60.2); g.lineTo(-62, 60.2); g.closePath(); g.clip();
-  for (let i = 0; i < 700; i++) {
-    const x = rand(-30, 30), z = rand(-4, 48), r = rand(0.6, 2.5);
-    const gr = g.createRadialGradient(x, z, 0, x, z, r);
-    gr.addColorStop(0, Math.random() < 0.55 ? 'rgba(90,45,20,0.10)' : 'rgba(225,170,120,0.08)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = gr; g.fillRect(x - r, z - r, 2 * r, 2 * r);
-  }
-  g.restore();
-  for (const [ax, az, bx, bz] of [[0, 0, 19.4, 19.4], [19.4, 19.4, 0, 38.8], [0, 38.8, -19.4, 19.4], [-19.4, 19.4, 0, 0]]) {
-    g.strokeStyle = 'rgba(80,40,18,0.10)'; g.lineWidth = 0.9; g.beginPath(); g.moveTo(ax, az); g.lineTo(bx, bz); g.stroke();
-  }
-  for (const [x, z] of [[19.4, 19.4], [0, 38.8], [-19.4, 19.4], [0, 0], [0, 18.4]]) {
-    const gr = g.createRadialGradient(x, z, 0, x, z, 2.2); gr.addColorStop(0, 'rgba(70,35,15,0.16)'); gr.addColorStop(1, 'rgba(70,35,15,0)');
-    g.fillStyle = gr; g.fillRect(x - 2.2, z - 2.2, 4.4, 4.4);
-  }
-  // speckle
-  for (let i = 0; i < 60000; i++) {
-    const x = X0 + Math.random() * W, z = Z0 + Math.random() * W;
-    g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.06)';
-    g.fillRect(x, z, 0.12, 0.12);
-  }
-  // chalk
-  g.strokeStyle = '#f4f2ea'; g.lineWidth = 0.09;
-  g.beginPath(); g.moveTo(0, 0); g.lineTo(70, 70); g.moveTo(0, 0); g.lineTo(-70, 70); g.stroke();
-  // batter's boxes (rotated 45deg with the diamond: draw in home-plate frame)
-  g.save(); g.translate(0, 0.3); g.lineWidth = 0.076;
-  g.strokeRect(-1.97, -0.9, 1.22, 1.83); g.strokeRect(0.75, -0.9, 1.22, 1.83);
-  g.restore();
-  // running lane (last half of the 1B line, foul side)
-  const a = HOME.clone().lerp(B1, 0.5), o = FOUL.clone().multiplyScalar(0.91);
-  g.beginPath(); g.moveTo(a.x + o.x, a.z + o.z); g.lineTo(B1.x + o.x, B1.z + o.z); g.lineTo(B1.x, B1.z); g.stroke();
-  const tx = new T.CanvasTexture(c);
+/* ---------------- ground: the painted field, baked by tools/bake_field.py ---------------- */
+function fieldMesh() {
+  const X0 = -70, Z0 = -30, W = 140;                // the image covers this square, in metres
+  const tx = new T.Texture(window.__MODELS.field); tx.needsUpdate = true;
   tx.colorSpace = T.SRGBColorSpace;
   tx.anisotropy = renderer.capabilities.getMaxAnisotropy();
   const fm = new T.MeshStandardMaterial({ map: tx, roughness: 0.95 });
@@ -180,7 +107,7 @@ function fieldTexture() {
   m.receiveShadow = true;
   return m;
 }
-scene.add(fieldTexture());
+scene.add(fieldMesh());
 { // outer grass (beyond texture)
   const m = new T.Mesh(new T.CircleGeometry(160, 64), new T.MeshStandardMaterial({ color: 0x3e7a33, roughness: 1 }));
   m.rotation.x = -Math.PI / 2; m.position.set(0, -0.02, 35); scene.add(m);
@@ -207,7 +134,7 @@ const MODELS = window.__MODELS;
     if (n === 'net') { m.transparent = true; m.opacity = 0.22; m.depthWrite = false; m.side = T.DoubleSide; }
     if (n === 'roof' || n === 'facade' || n === 'wall') m.side = T.DoubleSide;
     const near = ['base', 'dirt', 'rubber', 'track', 'dugout', 'yellow', 'steel', 'bench'].includes(n);
-    o.receiveShadow = near; o.castShadow = near && n !== 'track' && n !== 'dirt';
+    o.receiveShadow = near; o.castShadow = false;   // only the players (and the ball) cast shadows
   });
   scene.add(st);
 }
@@ -217,8 +144,8 @@ const MODELS = window.__MODELS;
   l.position.copy(B1).addScaledVector(RUN, len / 2 - 14); l.position.y = 0.003; l.rotation.y = heading(RUN); scene.add(l);
 }
 
-/* ---------------- players ---------------- */
-/* ---------------- players: photo-textured MakeHuman (CC0) athletes, assembled in Blender ---------------- */
+/* ---------------- players: props (cap, glove, bat, ball) and the pose rig's rest joints, from players.glb ----------------
+ * The athletes you see are the Rocketbox models below; build.py leaves the old MakeHuman bodies out of the bundle. */
 const mat = (c, r = 0.8) => new T.MeshStandardMaterial({ color: c, roughness: r });
 const PART = {}, SKIN = [];
 MODELS.players.updateMatrixWorld(true);
@@ -231,41 +158,7 @@ const BONE_PARENT = { pelvis: null, torso: 'pelvis', head: 'torso',
   hip_L: 'pelvis', kn_L: 'hip_L', toe_L: 'kn_L', hip_R: 'pelvis', kn_R: 'hip_R', toe_R: 'kn_R' };
 const L1 = REST.hip_L.y - REST.kn_L.y, L2 = REST.kn_L.y, HIP_Y = REST.hip_L.y - REST.pelvis.y;
 const srcMap = n => { const m = SKIN.find(o => o.name === n) || PART[n]; return m && m.material.map; };
-const SKIN_MAPS = [srcMap('athlete_body'), srcMap('tex_skin_asian'), srcMap('tex_skin_african')];
-const imgData = (tex, w, h) => {
-  const c = document.createElement('canvas'); c.width = w; c.height = h;
-  const g = c.getContext('2d'); g.drawImage(tex.image, 0, 0, w, h); return g.getImageData(0, 0, w, h);
-};
-const FAB = {};
-for (const k of ['jersey', 'pants']) {
-  const lum = srcMap('athlete_' + k), mask = srcMap('tex_' + k + '_mask');
-  FAB[k] = { lum: imgData(lum, 1024, 1024), mask: imgData(mask, 1024, 1024) };
-}
-const rgb = c => [(c >> 16 & 255), (c >> 8 & 255), (c & 255)];
-const fabCache = {};
-function fabric(kind, base, trim, button) {
-  const key = [kind, base, trim, button].join();
-  if (fabCache[key]) return fabCache[key];
-  const { lum, mask } = FAB[kind];
-  const c = document.createElement('canvas'); c.width = c.height = 1024;
-  const g = c.getContext('2d'); const out = g.createImageData(1024, 1024);
-  const B0 = rgb(base), T0 = rgb(trim), U0 = rgb(button);
-  for (let i = 0; i < out.data.length; i += 4) {
-    const L = lum.data[i] / 255, m = mask.data[i] / 255, bt = mask.data[i + 1] / 255;
-    for (let k = 0; k < 3; k++) {
-      let v = B0[k] * (1 - m) + T0[k] * m;
-      v = v * (1 - bt) + U0[k] * bt;
-      out.data[i + k] = v * (bt > 0.5 ? 1 : L);
-    }
-    out.data[i + 3] = 255;
-  }
-  g.putImageData(out, 0, 0);
-  const tx = new T.CanvasTexture(c); tx.colorSpace = T.SRGBColorSpace; tx.flipY = false; tx.anisotropy = 4;
-  return (fabCache[key] = tx);
-}
-const cloth = (map, r = 0.9) => new T.MeshPhysicalMaterial({ map, roughness: r, sheen: 0.6, sheenRoughness: 0.7, sheenColor: 0xffffff });
 const SHARED = {
-  belt: new T.MeshStandardMaterial({ color: 0x151515, roughness: 0.35 }),
   shoe: new T.MeshStandardMaterial({ map: srcMap('athlete_shoe'), color: 0x3a3a3c, roughness: 0.45 }),
   eyes: new T.MeshStandardMaterial({ map: srcMap('athlete_eyes'), roughness: 0.08 }),
   brow: new T.MeshStandardMaterial({ map: srcMap('athlete_brow'), color: 0x2a1f18, roughness: 0.9, transparent: true, alphaTest: 0.05, depthWrite: false }),
@@ -273,12 +166,6 @@ const SHARED = {
   lace: mat(0x3a2412, 0.7), bat: new T.MeshStandardMaterial({ color: 0xd2ae74, roughness: 0.35 }),
   glove: new T.MeshStandardMaterial({ color: 0x7b4a24, roughness: 0.45 }),
 };
-const HAIR = [0x17120e, 0x2a1d14, 0x0c0a09, 0x3b2a1c];
-function decalTex(draw, w, h) {
-  const c = document.createElement('canvas'); c.width = w; c.height = h;
-  const g = c.getContext('2d'); draw(g, w, h);
-  const tx = new T.CanvasTexture(c); tx.colorSpace = T.SRGBColorSpace; tx.flipY = false; tx.anisotropy = 4; return tx;
-}
 function makePlayer(o) {
   const capMat = new T.MeshPhysicalMaterial({ color: o.capColor ?? o.accent, roughness: 0.85, sheen: 0.5, sheenRoughness: 0.6, sheenColor: 0xffffff });
   const helmetMat = new T.MeshPhysicalMaterial({ color: o.accent, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.08 });
@@ -367,70 +254,93 @@ function cloneRb() {
   c.traverse(n => { if (n.isMesh && n.material && n.material.name.startsWith('tex_')) n.visible = false; });
   return { scene: c, bones };
 }
-const _q = new T.Quaternion(), _q2 = new T.Quaternion(), _v = new T.Vector3();
+// scratch objects for the per-frame code below: nothing in there allocates
+const _q = new T.Quaternion(), _q2 = new T.Quaternion(), _rootQ = new T.Quaternion(), _rootInv = new T.Quaternion(), _dq = new T.Quaternion();
+const _v = new T.Vector3(), _hip = new T.Vector3(), _w = new T.Vector3(), _dp = new T.Vector3(), _ds = new T.Vector3(), _inv = new T.Matrix4();
+// read a world transform whose matrixWorld is already up to date (wq/wp walk and rebuild the whole parent chain)
+const posOf = (o, v) => v.setFromMatrixPosition(o.matrixWorld);
+const quatOf = (o, q) => { o.matrixWorld.decompose(_dp, q, _ds); return q; };
+// per player: for each mapped bone, the unmapped bones between it and the previous mapped one (they never rotate,
+// but their world matrices must be refreshed, top down, before the mapped bone is turned)
+function rbSteps(p, rb) {
+  const mapped = new Set(RB_MAP.map(m => rb.bones[m[1]]));
+  return RB_MAP.map(([ob, rbn]) => {
+    const chain = [];
+    for (let o = rb.bones[rbn].parent; o !== rb.scene && !mapped.has(o); o = o.parent) chain.unshift(o);
+    return { src: p.bone[ob], b: rb.bones[rbn], C: RB_C[rbn], R: RB_REST[rbn], chain, pelvis: rbn === 'Bip01_Pelvis' };
+  });
+}
 function syncRb(p) {
   const rb = p.rb; if (!rb) return;
-  p.root.updateMatrixWorld(true);
-  const rootQ = wq(p.root), rootInv = rootQ.clone().invert();
-  for (const [ob, rbn] of RB_MAP) {
-    const b = rb.bones[rbn];
-    const qOld = _q.copy(rootInv).multiply(wq(p.bone[ob]));               // rig bone, in root space
-    const target = qOld.multiply(RB_C[rbn]).multiply(RB_REST[rbn]);        // aligned Rocketbox bone, root space
-    const parentW = wq(b.parent);
-    b.quaternion.copy(parentW.invert().multiply(_q2.copy(rootQ).multiply(target)));
-    if (rbn === 'Bip01_Pelvis') {                                         // hips follow the rig's hips
-      const hipMid = wp(p.bone.hip_L).add(wp(p.bone.hip_R)).multiplyScalar(0.5);
-      b.parent.worldToLocal(hipMid); b.position.copy(hipMid);
+  p.root.updateWorldMatrix(true, false); p.pelvis.updateMatrixWorld(true);   // the rig
+  rb.scene.updateWorldMatrix(false, false);
+  const rootQ = quatOf(p.root, _rootQ), rootInv = _rootInv.copy(rootQ).invert();
+  for (const { src, b, C, R, chain, pelvis } of rb.steps) {
+    for (const o of chain) o.updateWorldMatrix(false, false);
+    const target = _q.copy(rootInv).multiply(quatOf(src, _q2))             // rig bone, in root space
+      .multiply(C).multiply(R);                                           // aligned Rocketbox bone, root space
+    b.quaternion.copy(quatOf(b.parent, _dq).invert().multiply(_q2.copy(rootQ).multiply(target)));
+    if (pelvis) {                                                        // hips follow the rig's hips
+      posOf(p.bone.hip_L, _hip).add(posOf(p.bone.hip_R, _v)).multiplyScalar(0.5);
+      b.position.copy(_hip.applyMatrix4(_inv.copy(b.parent.matrixWorld).invert()));
     }
-    b.updateMatrixWorld(true);
+    b.updateWorldMatrix(false, false);
   }
   // keep the shoes on the ground: the lowest shoe point sits where the rig's lowest sole is
+  const pel = rb.bones.Bip01_Pelvis;
   if (p.rbSole) {
-    const inv = p.root.matrixWorld.clone().invert(), y = o => o.getWorldPosition(_v).applyMatrix4(inv).y;
-    const rbLow = Math.min(...p.rbSole.map(y)), rigLow = Math.min(y(p.bone.toe_L), y(p.bone.toe_R)) - REST.toe_L.y;
-    const pel = rb.bones.Bip01_Pelvis, w = pel.getWorldPosition(new T.Vector3());
-    w.add(_v.set(0, rigLow - rbLow, 0).applyQuaternion(rootQ));
-    pel.position.copy(pel.parent.worldToLocal(w)); pel.updateMatrixWorld(true);
+    p.rbLeg.L.foot.updateMatrixWorld(true); p.rbLeg.R.foot.updateMatrixWorld(true);   // toes and sole points
+    _inv.copy(p.root.matrixWorld).invert();
+    let rbLow = Infinity;
+    for (const o of p.rbSole) rbLow = Math.min(rbLow, posOf(o, _v).applyMatrix4(_inv).y);
+    const rigLow = Math.min(posOf(p.bone.toe_L, _v).applyMatrix4(_inv).y, posOf(p.bone.toe_R, _v).applyMatrix4(_inv).y) - REST.toe_L.y;
+    posOf(pel, _w).add(_v.set(0, rigLow - rbLow, 0).applyQuaternion(rootQ));
+    pel.position.copy(_w.applyMatrix4(_inv.copy(pel.parent.matrixWorld).invert()));
   }
-  if (p.rbLeg) for (const n of ['L', 'R']) footOnFloor(p.rbLeg[n]);
+  pel.updateMatrixWorld(true);
+  if (p.rbLeg) { footOnFloor(p.rbLeg.L); footOnFloor(p.rbLeg.R); }
 }
 // the bag is a solid 6 cm block: a shoe that comes down over it rests on its top instead of sinking in,
 // and a toe never digs into the dirt
 const BAG_HALF = 0.19 + 0.01;
-const bagIn = v => { const d = v.clone().sub(BAG); return clamp((BAG_HALF - Math.max(Math.abs(d.dot(uH)), Math.abs(d.dot(u2)))) / 0.03, 0, 1); };
+const bagIn = v => { const d = _v.copy(v).sub(BAG); return clamp((BAG_HALF - Math.max(Math.abs(d.dot(uH)), Math.abs(d.dot(u2)))) / 0.03, 0, 1); };
+// floor under a sole point: the bag's top over the bag (eased in over its edge), the dirt elsewhere
+const floorAt = P => (BAG_H + 0.004) * bagIn(P);
+const _from = new T.Vector3(), _to = new T.Vector3(), _tq = new T.Quaternion();
 function turnBone(b, from, to) {               // rotate bone b about its own joint so world direction `from` becomes `to`
-  const dq = new T.Quaternion().setFromUnitVectors(from.clone().normalize(), to.clone().normalize());
-  const w = dq.multiply(wq(b));
-  b.quaternion.copy(wq(b.parent).invert().multiply(w)); b.updateMatrixWorld(true);
+  const w = _dq.setFromUnitVectors(_from.copy(from).normalize(), _to.copy(to).normalize()).multiply(quatOf(b, _tq));
+  b.quaternion.copy(quatOf(b.parent, _tq).invert().multiply(w)); b.updateMatrixWorld(true);
 }
-function footOnFloor(g) {
-  // floor under a sole point: the bag's top over the bag (eased in over its edge), the dirt elsewhere
-  const fl = P => (BAG_H + 0.004) * bagIn(P);
-  let T0 = wp(g.toe), H0 = wp(g.heel);
+const _T0 = new T.Vector3(), _H0 = new T.Vector3(), _fv = new T.Vector3(), _Hp = new T.Vector3(), _K = new T.Vector3(), _A = new T.Vector3(), _A1 = new T.Vector3(),
+  _d = new T.Vector3(), _e = new T.Vector3(), _K1 = new T.Vector3(), _footQ = new T.Quaternion();
+function footOnFloor(g) {                       // the leg's world matrices are up to date here, and turnBone keeps them so
+  const T0 = posOf(g.toe, _T0), H0 = posOf(g.heel, _H0);
   // a toe pointed down through the floor tips up about the ankle until it rests on it (never higher than flat);
   // a heel lifting off (push-off) is left alone
-  const v = T0.clone().sub(H0), rise = fl(T0) - Math.max(H0.y, fl(H0)), L = v.length();
-  if (T0.y < fl(T0) && v.y < rise) {
+  const v = _fv.copy(T0).sub(H0), rise = floorAt(T0) - Math.max(H0.y, floorAt(H0)), L = v.length();
+  if (T0.y < floorAt(T0) && v.y < rise) {
     const y1 = clamp(rise, -L * 0.99, L * 0.99), k = Math.sqrt(L * L - y1 * y1) / (Math.hypot(v.x, v.z) || 1e-6);
-    turnBone(g.foot, v, V(v.x * k, y1, v.z * k));
-    T0 = wp(g.toe); H0 = wp(g.heel);
+    turnBone(g.foot, v, _A.set(v.x * k, y1, v.z * k));
+    posOf(g.toe, T0); posOf(g.heel, H0);
   }
-  const footQ = wq(g.foot);
-  const dy = Math.max(fl(T0) - T0.y, fl(H0) - H0.y);
+  const dy = Math.max(floorAt(T0) - T0.y, floorAt(H0) - H0.y);
   if (dy <= 0) return;
+  const footQ = quatOf(g.foot, _footQ);
   // two-bone IK: raise the ankle by dy, the knee stays in the leg's own bending plane
-  const Hp = wp(g.thigh), K = wp(g.calf), A = wp(g.foot), A1 = A.clone().add(V(0, dy, 0));
-  const a = K.distanceTo(Hp), b = A.distanceTo(K), toA = A1.clone().sub(Hp), c = Math.min(toA.length(), a + b - 1e-4);
-  const d = toA.normalize(), e = K.clone().sub(Hp); e.addScaledVector(d, -e.dot(d));
-  if (e.lengthSq() < 1e-8) e.copy(V(0, 0, 1).applyQuaternion(wq(g.thigh))).addScaledVector(d, -d.z);
+  const Hp = posOf(g.thigh, _Hp), K = posOf(g.calf, _K), A = posOf(g.foot, _A), A1 = _A1.copy(A); A1.y += dy;
+  const a = K.distanceTo(Hp), b = A.distanceTo(K), d = _d.copy(A1).sub(Hp), c = Math.min(d.length(), a + b - 1e-4);
+  d.normalize();
+  const e = _e.copy(K).sub(Hp); e.addScaledVector(d, -e.dot(d));
+  if (e.lengthSq() < 1e-8) e.set(0, 0, 1).applyQuaternion(quatOf(g.thigh, _q)).addScaledVector(d, -d.z);
   e.normalize();
-  const ct = clamp((a * a + c * c - b * b) / (2 * a * c), -1, 1), K1 = Hp.clone().addScaledVector(d, a * ct).addScaledVector(e, a * Math.sqrt(1 - ct * ct));
-  turnBone(g.thigh, K.clone().sub(Hp), K1.clone().sub(Hp));
-  turnBone(g.calf, wp(g.foot).sub(wp(g.calf)), A1.clone().sub(wp(g.calf)));
-  g.foot.quaternion.copy(wq(g.foot.parent).invert().multiply(footQ)); g.foot.updateMatrixWorld(true);
+  const ct = clamp((a * a + c * c - b * b) / (2 * a * c), -1, 1), K1 = _K1.copy(Hp).addScaledVector(d, a * ct).addScaledVector(e, a * Math.sqrt(1 - ct * ct));
+  turnBone(g.thigh, K.sub(Hp), K1.sub(Hp));
+  const knee = posOf(g.calf, _K);
+  turnBone(g.calf, posOf(g.foot, _A).sub(knee), A1.sub(knee));
+  g.foot.quaternion.copy(quatOf(g.foot.parent, _q).invert().multiply(footQ)); g.foot.updateMatrixWorld(true);
 }
 function dressRb(p, o) {
-  const rb = cloneRb(); p.rb = rb;
+  const rb = cloneRb(); p.rb = rb; rb.steps = rbSteps(p, rb);
   rb.scene.scale.setScalar(RB_SCALE); p.root.add(rb.scene);
   const kit = o.kit || 'home', v = o.variant || 'A';
   rb.scene.traverse(n => {
@@ -485,8 +395,7 @@ function reset(p) {
 }
 function ground(p) {
   const d = k => -HIP_Y + L1 * Math.cos(p.hip[k].rotation.x) + L2 * Math.cos(p.hip[k].rotation.x + p.kn[k].rotation.x);
-  p.pelvis.position.y = Math.max(d('L'), d('R'));
-  syncRb(p);
+  p.pelvis.position.y = Math.max(d('L'), d('R'));   // every pose is followed by place(), which syncs the skeleton
 }
 function place(p, pos, h) { p.root.position.set(pos.x, 0, pos.z); p.root.rotation.y = h; syncRb(p); }
 
@@ -595,16 +504,16 @@ function poseSwing(p, u) { // batter: u<0 load, 0 contact, >0 follow through
 }
 const wpos = o => { o.updateWorldMatrix(true, false); return new T.Vector3().setFromMatrixPosition(o.matrixWorld); };
 
-const HOMETEAM = { jersey: 0xf3f0e8, pants: 0xf3f0e8, accent: 0xa8232a, cap: true, glove: true, team: 'Hawks', numColor: '#a8232a', numEdge: '#13254a' };
+const HOMETEAM = { accent: 0xa8232a, cap: true, glove: true };
 const fig = {
-  F1B: makePlayer({ ...HOMETEAM, number: '3', variant: 'A' }),
-  SS: makePlayer({ ...HOMETEAM, number: '6', variant: 'B' }),
-  '3B': makePlayer({ ...HOMETEAM, number: '5', variant: 'A' }),
-  '2B': makePlayer({ ...HOMETEAM, number: '4', variant: 'B' }),
-  P: makePlayer({ ...HOMETEAM, number: '1', variant: 'B' }),
-  C: makePlayer({ ...HOMETEAM, number: '2', variant: 'A', capColor: 0x1b1d22 }),
-  U: makePlayer({ kit: 'ump', variant: 'A', jersey: 0x1b2434, pants: 0x5d636b, accent: 0x1b2434, stripe: 0x5d636b, button: 0x1b2434, capColor: 0x111317, cap: true }),
-  R: makePlayer({ kit: 'away', variant: 'B', jersey: 0xa7abb2, pants: 0xa7abb2, accent: 0x1d2f63, helmet: true, bat: true, team: 'Mariners', number: '17', numColor: '#1d2f63', numEdge: '#ffffff' }),
+  F1B: makePlayer({ ...HOMETEAM, variant: 'A' }),
+  SS: makePlayer({ ...HOMETEAM, variant: 'B' }),
+  '3B': makePlayer({ ...HOMETEAM, variant: 'A' }),
+  '2B': makePlayer({ ...HOMETEAM, variant: 'B' }),
+  P: makePlayer({ ...HOMETEAM, variant: 'B' }),
+  C: makePlayer({ ...HOMETEAM, variant: 'A', capColor: 0x1b1d22 }),
+  U: makePlayer({ kit: 'ump', variant: 'A', accent: 0x1b2434, capColor: 0x111317, cap: true }),
+  R: makePlayer({ kit: 'away', variant: 'B', accent: 0x1d2f63, helmet: true, bat: true }),
   LF: makePlayer({ ...HOMETEAM, variant: 'B' }), CF: makePlayer({ ...HOMETEAM, variant: 'A' }), RF: makePlayer({ ...HOMETEAM, variant: 'B' }),
 };
 const SPOT = { SS: V(9, 0, 32), '3B': V(18, 0, 24.5), '2B': V(-10.5, 0, 35), P: V(0, 0, 18.4) };
@@ -780,13 +689,20 @@ function runnerDist(p, t) {
 }
 
 /* ---------------- world update (deterministic in t) ---------------- */
+// catcher, plate umpire and outfielders hold one pose all game: set it once instead of every frame
+let parked = false;
+function parkExtras() {
+  poseCrouch(fig.C); place(fig.C, V(0, 0, -1.0), 0);
+  poseReady(fig.U, 0.7); place(fig.U, V(0.3, 0, -1.9), 0);
+  for (const [k, pos] of [['LF', V(27, 0, 68)], ['CF', V(0, 0, 80)], ['RF', V(-27, 0, 68)]]) {
+    poseReady(fig[k], 0.6); place(fig[k], pos, Math.PI);
+    fig[k].root.traverse(o => { o.castShadow = false; });   // beyond the shadow map anyway
+  }
+}
 function update(t) {
   const p = play; if (!p) return;
   const th = p.th;
-  // decoration players
-  poseCrouch(fig.C); place(fig.C, V(0, 0, -1.0), 0);
-  poseReady(fig.U, 0.7); place(fig.U, V(0.3, 0, -1.9), 0);
-  for (const [k, pos] of [['LF', V(27, 0, 68)], ['CF', V(0, 0, 80)], ['RF', V(-27, 0, 68)]]) { poseReady(fig[k], 0.6); place(fig[k], pos, Math.PI); }
+  if (!parked) { parked = true; parkExtras(); }
   for (const k of ['SS', '3B', '2B', 'P']) {
     const f = fig[k];
     if (k === 'P' && t < p.tHit + 0.1) {
@@ -978,7 +894,7 @@ let actx = null, master = null, noiseBuf = null, soundOn = store.get('fbu-sound'
 function initAudio() {
   if (actx) { if (actx.state === 'suspended') actx.resume(); return; }
   const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
-  actx = new AC(); master = actx.createGain(); master.gain.value = soundOn ? 1 : 0; master.connect(actx.destination);
+  actx = window.__actx || new AC(); master = actx.createGain(); master.gain.value = soundOn ? 1 : 0; master.connect(actx.destination);
   noiseBuf = actx.createBuffer(1, actx.sampleRate * 2, actx.sampleRate);
   const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   // crowd bed
@@ -1022,7 +938,7 @@ function speak(word) {
 /* ---------------- game state ---------------- */
 const N = 10, DECIDE = 3.0;
 let state = 'title', simT = 0, liveStart = 0, decideStart = 0, results = [], score = 0, streak = 0, pulledLeft = true;
-let replay = null, bannerTimer = null, lastFrame = performance.now(), introUntil = 0;
+let replay = null, bannerTimer = null, lastFrame = performance.now(), introUntil = 0, pausedAt = null, timerSaid = null;
 const ui = {
   score: $('stScore'), play: $('stPlay'), acc: $('stAcc'), prompt: $('prompt'), timerTxt: $('timerTxt'), timerBar: $('timerBar'),
   safe: $('btnSafe'), out: $('btnOut'), calls: $('calls'), after: $('after'), pips: $('pips'), banner: $('banner'),
@@ -1073,6 +989,8 @@ function beginLive() {
     if (p.kind === 'drop') sfx('bounce', lead + p.tB + 0.42);
   }
 }
+// screen readers hear whole seconds, not the ten-times-a-second display
+function sayTime(sec) { if (sec === timerSaid) return; timerSaid = sec; $('timerLive').textContent = sec > 0 ? `剩 ${sec} 秒` : ''; }
 function setButtons(on) { ui.safe.disabled = ui.out.disabled = !on; }
 function decide(call) {
   if (state !== 'decide') return;
@@ -1091,7 +1009,7 @@ function decide(call) {
   if (call) { (call === 'SAFE' ? ui.safe : ui.out).classList.add('chosen'); speak(call === 'SAFE' ? 'Safe!' : "He's out!"); }
   state = 'result';
   setButtons(false);
-  ui.timerBar.style.width = '0'; ui.timerTxt.textContent = '';
+  ui.timerBar.style.width = '0'; ui.timerTxt.textContent = ''; sayTime(0);
   ui.prompt.textContent = timeout ? '時間到！' : '判決結果';
   sfx(correct ? 'good' : 'bad', 0.15);
   showBanner(correct, timeout, pts);
@@ -1172,11 +1090,29 @@ function shareText() {
   const ok = results.filter(r => r.correct).length;
   return `⚾ SAFE or OUT 一壘審挑戰\n${results.map(r => (r.correct ? '🟩' : r.timeout ? '⬜' : '🟥')).join('')}\n${$('smRank').textContent}｜${fmt(score)} 分｜正確 ${ok}/${N}`;
 }
-function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 1600); }
+let toastTimer = null;
+function toast(msg, ms = 1600) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms); }
 
 /* ---------------- layout / render ---------------- */
 const stage = $('stage');
 let W = 1, H = 1, insetOn = false;
+// replay insets: each is drawn every other frame, in turn, into a small off-screen target, then copied onto the stage
+const INSET_RES = 1.25;                           // at most this many target pixels per CSS pixel (the stage goes up to 2)
+const insetRT = [0, 1].map(() => {
+  const rt = new T.WebGLRenderTarget(2, 2, { colorSpace: T.SRGBColorSpace, internalFormat: 'RGBA8', samples: 4 });
+  // makes three.js tone-map and sRGB-encode into this target exactly as it does on screen: the insets then look the same
+  // as before and share the main view's shaders (a plain target would need a second variant of every material)
+  rt.isXRRenderTarget = true;
+  return rt;
+});
+const blit = new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial({
+  uniforms: { map: { value: null } }, depthTest: false, depthWrite: false, toneMapped: false,
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+  fragmentShader: 'uniform sampler2D map; varying vec2 vUv; void main() { gl_FragColor = texture2D(map, vUv); }',
+}));
+blit.frustumCulled = false;
+const blitScene = new T.Scene(), blitCam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1); blitScene.add(blit);
+let insetTick = 0;
 function resize() {
   W = stage.clientWidth; H = stage.clientHeight;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -1196,12 +1132,17 @@ function layoutInsets(on) {
     Object.assign(el.style, { left: q.x + 'px', top: q.y + 'px', width: q.w + 'px', height: q.h + 'px' });
   });
   camA.aspect = camB.aspect = r[0].w / r[0].h;
+  camA.updateProjectionMatrix(); camB.updateProjectionMatrix();
+  const k = Math.min(INSET_RES, renderer.getPixelRatio());
+  for (const rt of insetRT) rt.setSize(Math.max(2, Math.round(r[0].w * k)), Math.max(2, Math.round(r[0].h * k)));
+  insetTick = 0;
 }
 window.addEventListener('resize', resize);
 
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - lastFrame) / 1000); lastFrame = now;
+  if (pausedAt !== null) return;
   if (debugT !== null && play) { update(debugT); liveCam(debugT); render(); return; }
   if (state === 'title' || state === 'summary') {
     if (!play) makePlay(0, false);
@@ -1220,6 +1161,7 @@ function frame(now) {
     const left = DECIDE - (now - decideStart) / 1000;
     ui.timerBar.style.width = clamp(left / DECIDE, 0, 1) * 100 + '%';
     ui.timerTxt.textContent = Math.max(0, left).toFixed(1) + ' 秒';
+    sayTime(Math.ceil(left));
     if (left <= 0) decide(null);
     update(simT); liveCam(simT);
   } else if (state === 'result') {
@@ -1245,13 +1187,20 @@ function render() {
   if (debugCam) { cam.fov = debugCam[6]; cam.position.set(debugCam[0], debugCam[1], debugCam[2]); cam.lookAt(debugCam[3], debugCam[4], debugCam[5]); cam.updateProjectionMatrix(); }
   renderer.setScissorTest(false);
   renderer.setViewport(0, 0, W, H);
+  renderer.shadowMap.needsUpdate = true;
   renderer.render(scene, cam);
   if (state === 'replay') {
+    [camA, camB].forEach((c, i) => {
+      if (insetTick > 0 && insetTick % 2 !== i) return;   // both on the first frame, then alternate
+      renderer.setRenderTarget(insetRT[i]); renderer.render(scene, c);
+    });
+    insetTick++;
+    renderer.setRenderTarget(null);
     renderer.setScissorTest(true);
-    const r = insetRects();
-    [[camA, r[0]], [camB, r[1]]].forEach(([c, q]) => {
+    insetRects().forEach((q, i) => {
+      blit.material.uniforms.map.value = insetRT[i].texture;
       renderer.setViewport(q.x, H - q.y - q.h, q.w, q.h); renderer.setScissor(q.x, H - q.y - q.h, q.w, q.h);
-      renderer.render(scene, c);
+      renderer.render(blitScene, blitCam);
     });
     renderer.setScissorTest(false);
   }
@@ -1290,14 +1239,32 @@ window.addEventListener('keydown', e => {
     else if (state === 'result' || state === 'replay') nextPlay();
   }
 });
-document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'live') { /* keep timeline honest: restart this play */ nextPlayRetry(); } });
-function nextPlayRetry() { cancelScheduled(); state = 'intro'; introUntil = performance.now() + 900; $('countdown').textContent = `第 ${results.length + 1} 球`; $('countdown').classList.add('show'); }
+// leaving the tab: the decision clock stops; a pitch under way starts over when the player is back
+document.addEventListener('visibilitychange', () => (document.hidden ? pauseGame() : resumeGame()));
+function pauseGame() {
+  if (pausedAt !== null || !['intro', 'live', 'decide'].includes(state)) return;
+  pausedAt = performance.now();
+  if (state !== 'live') return;
+  cancelScheduled();                              // the sounds of the abandoned pitch, playing or still to come
+  state = 'intro'; simT = play.tStart;
+  $('countdown').textContent = `第 ${results.length + 1} 球`; $('countdown').classList.add('show');
+}
+function resumeGame() {
+  const now = performance.now();
+  lastFrame = now;
+  if (state === 'intro') introUntil = now + 900;
+  if (pausedAt === null) return;
+  const away = now - pausedAt; pausedAt = null;
+  if (actx && actx.state === 'suspended') actx.resume();
+  if (state === 'decide') { decideStart += away; toast('計時已暫停，現在繼續！', 2600); }
+  else toast('剛剛離開了畫面，這一球重新開始', 2600);
+}
 
 const best = +store.get('fbu-best') || 0;
 if (best) $('tBest').textContent = `最佳紀錄 ${fmt(best)} 分`;
 
 // test hook (used by automated checks)
-window.__fbu = { liveCam: t => liveCam(t), project: v => { cam.updateMatrixWorld(); return v.clone().project(cam); }, debugCam: v => { debugCam = v; }, debugT: v => { debugT = v; }, update: t => update(t), makePlay: (i, pl, k) => makePlay(i, pl, k), fig: () => fig, get state() { return state; }, get play() { return play; }, decide, nextPlay, startGame, get results() { return results; } };
+window.__fbu = { liveCam: t => liveCam(t), project: v => { cam.updateMatrixWorld(); return v.clone().project(cam); }, debugCam: v => { debugCam = v; }, debugT: v => { debugT = v; }, update: t => update(t), makePlay: (i, pl, k) => makePlay(i, pl, k), fig: () => fig, get state() { return state; }, get play() { return play; }, get simT() { return simT; }, decide, nextPlay, startGame, get results() { return results; } };
 
 resize();
 refreshStats();

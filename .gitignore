@@ -1,3 +1,4 @@
 build/
+play/
 __pycache__/
 *.blend1

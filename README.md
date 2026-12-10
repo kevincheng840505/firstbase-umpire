@@ -50,3 +50,11 @@ python3 tools/build.py
 ```
 
 只改 `src/` 時，執行 `python3 tools/build.py` 重新產生 `index.html` 即可。
+
+球場地面貼圖由 `tools/bake_field.py` 預先畫好（需要 numpy、Pillow），只有要改球場時才需重跑。
+
+測試（Node 22 以上，不需安裝套件）：
+
+```
+python3 tools/build.py && node --test tests/*.test.js
+```
