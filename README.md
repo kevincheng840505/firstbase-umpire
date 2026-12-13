@@ -5,7 +5,9 @@
 
 ## 怎麼玩
 
-直接用瀏覽器打開 `index.html` 就能玩（單一檔案、離線可用，手機直式最佳）。
+線上版：https://kevincheng840505.github.io/firstbase-umpire/ （Unity 版，電腦橫式、手機直式）。
+
+原本的 Three.js 網頁版移到 https://kevincheng840505.github.io/firstbase-umpire/classic/ ；在本機也可以直接用瀏覽器打開 repo 裡的 `index.html`（單一檔案、離線可用）。
 
 - 每局 10 球，越後面差距越小（最後幾球只差幾十毫秒）。
 - 球比腳先到 → OUT；腳先到 → SAFE。
