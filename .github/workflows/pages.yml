@@ -1,4 +1,4 @@
-# 把網站發到 GitHub Pages：網頁版（main）＋ Unity 版（unity-build 分支的建置輸出）。
+# 把網站發到 GitHub Pages：Unity 版放在網站根目錄（建置輸出來自 unity-build 分支），原本的網頁版移到 /classic/。
 # main 上不追蹤 play/Build（19 MB），部署時才把兩個分支組裝起來。
 # Pages 的 Build and deployment 要設成 GitHub Actions，workflow 才會接手。
 name: Deploy to GitHub Pages
@@ -37,6 +37,12 @@ jobs:
           cp unity-build/Build/* play/Build/
           rm -rf unity-build
           ls -lh play/Build/
+          # The Unity version is the main game: serve it at the site root.
+          # The original Three.js version stays playable at /classic/.
+          mkdir -p classic
+          mv index.html classic/index.html
+          sed -e "s#'Build/#'play/Build/#g" -e "s#'StreamingAssets'#'play/StreamingAssets'#" play/index.html > index.html
+          grep -q "play/Build/Web.loader.js" index.html
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact
