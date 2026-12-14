@@ -7,12 +7,13 @@ public enum PlayKind { Normal, Pulled, Tag, Jump, Drop }
 /// <summary>One play: every position is a pure function of time t (t = 0 is the throw's release).</summary>
 public class PlayModel
 {
-    const float PhiC = 2 * Mathf.PI, JumpT = 0.3f, TagT = 0.24f, tRel = 0, ta = 0.9f;
+    const float BallR = 0.037f, G = 9.8f, TagMin = 0.04f, PhiC = 2 * Mathf.PI, JumpT = 0.3f, TagT = 0.24f, tRel = 0, ta = 0.9f;
 
     public readonly Scenario sc;
     readonly Dictionary<string, PlayerRig> fig;
     readonly Transform ball; readonly TrailRenderer trail; readonly ParticleSystem dust;
 
+    public string TagInfo = "";
     public PlayKind kind; public Scenario.Thrower th; public Call call;
     public bool pulled, low; public float delta, v, throwV, view;
     public float tB, tK, tR, tP, tS, tHit, tPitch, tStart, tFreeze, tField = -0.52f;
@@ -38,6 +39,7 @@ public class PlayModel
         else if (i >= 2 && r < 0.64f) kind = PlayKind.Drop;
         pulled = kind == PlayKind.Pulled;
         if (pulled) { sign = 1; mag = Random.Range(0.05f, 0.13f); }
+        if (kind == PlayKind.Tag) mag = Mathf.Max(mag, TagMin);   // a tag and a foot landing together cannot be seen: keep them apart
         th = sc.PickThrower();
         low = kind == PlayKind.Normal && Random.value < 0.3f;
         delta = sign * mag;
@@ -67,10 +69,18 @@ public class PlayModel
             float dd = Mathf.Min(-delta, rStop);
             float sTag = delta > 0 ? D - v * delta : D + dd * (v - 2.75f * dd);
             contact = S + RUN * sTag + u2 * 0.22f;
-            hTag = M.Heading(FOUL + uH * 0.3f);
-            F.Tag(1); F.Place(Vector3.zero, hTag);
-            tagRoot = contact - M.Flat(F.glove.position);
-            hCatch = M.Heading(M.Flat(th.field - tagRoot));
+            // he comes off the bag to tag: both feet stay well clear of it, and he stands on the fair side of the runner
+            float h0 = M.Heading(FOUL + uH * 0.3f); hTag = h0; bool found = false;
+            float Off(Vector3 root) { float m = 9; foreach (var tp in F.tip) { var d = M.Flat(tp.position + root - Bag); float a = Mathf.Max(0, Mathf.Abs(Vector3.Dot(d, uH)) - sc.bagHalf), b = Mathf.Max(0, Mathf.Abs(Vector3.Dot(d, u2)) - sc.bagHalf); m = Mathf.Min(m, Mathf.Sqrt(a * a + b * b)); } return m; }
+            bool Clear(Vector3 root) => Off(root) > 0.25f;
+            for (int a = 0; a <= 30 && !found; a++) for (int sg = -1; sg <= 1 && !found; sg += 2)
+            {
+                float h = h0 + sg * a * 5 * Mathf.Deg2Rad; F.Tag(1); F.Place(Vector3.zero, h); var root = contact - M.Flat(F.glove.position);
+                if (Vector3.Dot(root - contact, FOUL) > -0.15f || !Clear(root)) continue;
+                float hc = M.Heading(M.Flat(th.field - root)); F.Stretch(0.6f, false); F.Place(Vector3.zero, hc); if (!Clear(root)) continue;
+                hTag = h; tagRoot = root; hCatch = hc; found = true; TagInfo = $"off the bag by {Off(root):0.00} m, turned {a * 5 * sg} deg";
+            }
+            if (!found) { float bo = 0, bd = 0; for (int a = -36; a < 36; a++) { F.Tag(1); F.Place(Vector3.zero, h0 + a * 0.0873f); var rr = contact - M.Flat(F.glove.position); if (Vector3.Dot(rr - contact, FOUL) < -0.1f && Off(rr) > bo) { bo = Off(rr); bd = Vector3.Dot(rr - contact, FOUL); hTag = h0 + a * 0.0873f; tagRoot = rr; } } TagInfo = $"best fair-side spot, off the bag by {bo:0.00} m"; if (bo == 0) { F.Tag(1); F.Place(Vector3.zero, h0); hTag = h0; tagRoot = contact - M.Flat(F.glove.position); TagInfo = "no fair-side spot"; } hCatch = M.Heading(M.Flat(th.field - tagRoot)); }
             f1Ready = tagRoot; hReady = hCatch;
         }
         else
@@ -270,13 +280,8 @@ public class PlayModel
         Pose(t);
         bool flying = false; Vector3 bp; var T = fig[th.id];
         if (t < tPitch) bp = fig["P"].handR.position;
-        else if (t < tHit) bp = Vector3.Lerp(pitchPt, new Vector3(0.1f, 0.85f, 0.35f), (t - tPitch) / (tHit - tPitch));
-        else if (t < tField)
-        {
-            float u = (t - tHit) / (tField - tHit); var a = new Vector3(0.1f, 0.85f, 0.35f); bool bunt = th.isPitcher;
-            bp = Vector3.Lerp(a, fieldPt, u);
-            bp.y += Mathf.Abs(Mathf.Sin(u * Mathf.PI * (bunt ? 2 : 3.5f))) * (bunt ? 0.25f : 1.2f) * (1 - u);
-        }
+        else if (t < tHit) { bp = Vector3.Lerp(pitchPt, HitPt, (t - tPitch) / (tHit - tPitch)); bp.y += G / 2 * (t - tPitch) * (tHit - t); }   // a pitch falls as it goes
+        else if (t < tField) bp = Grounder(t);
         else if (t < tRel - 0.35f) bp = T.glove.position;
         else if (t < tRel) bp = T.handR.position;
         else if (t < tB) { bp = Flight(t); flying = true; }
@@ -290,6 +295,23 @@ public class PlayModel
         lastT = t;
     }
 
+    static readonly Vector3 HitPt = new Vector3(0.1f, 0.85f, 0.35f);
+    // off the bat down into the turf, hops that lose height at every bounce, a roll, then up into the glove
+    Vector3 Grounder(float t)
+    {
+        float T = tField - tHit, tau = t - tHit, u = Mathf.Clamp01(tau / T); bool bunt = th.isPitcher;
+        var p = Vector3.Lerp(HitPt, fieldPt, 1 - Mathf.Pow(1 - u, 1.25f));                      // it slows down on the grass
+        float v = bunt ? 3 : 2, e = bunt ? 0.35f : 0.5f, y0 = HitPt.y;
+        float t1 = (-v + Mathf.Sqrt(v * v + 2 * G * (y0 - BallR))) / G, y = BallR;
+        if (tau < t1) y = y0 - v * tau - G / 2 * tau * tau;
+        else
+        {
+            float vi = v + G * t1, s = tau - t1;
+            for (int k = 0; k < 8; k++) { vi *= e; float d = 2 * vi / G; if (s < d) { y = BallR + vi * s - G / 2 * s * s; break; } s -= d; }
+        }
+        p.y = Mathf.Lerp(y, fieldPt.y, M.Ease((tau - (T - 0.16f)) / 0.16f));
+        return p;
+    }
     Vector3 Dropped(float t)
     {
         float tau = t - tB, vy = 1.4f, y0 = target.y, g = 9.8f, R0 = 0.037f;
@@ -302,7 +324,8 @@ public class PlayModel
     Vector3 Flight(float t)
     {
         float u = Mathf.Clamp01((t - tRel) / (tB - tRel));
-        var p = Vector3.Lerp(release, target, u); p.y += Vector3.Distance(release, target) * 0.022f * 4 * u * (1 - u);
+        float tau = Mathf.Clamp(t - tRel, 0, tB - tRel);
+        var p = Vector3.Lerp(release, target, u); p.y += G / 2 * tau * (tB - tRel - tau);      // the arc gravity gives a throw of this flight time
         return p;
     }
 
