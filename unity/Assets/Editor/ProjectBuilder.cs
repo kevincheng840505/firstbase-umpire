@@ -675,6 +675,36 @@ public static class ProjectBuilder
         Debug.Log("UMP stills " + string.Join(",", done));
     }
 
+    // the ball's path and the tag play, frame by frame (run with graphics)
+    public static void BallStills()
+    {
+        EditorSceneManager.OpenScene(ScenePath); var g = UnityEngine.Object.FindFirstObjectByType<GameFlow>(); var fig = g.players.ToDictionary(p => p.id); var sc = g.scenario;
+        Directory.CreateDirectory("Build/stills"); var rt = new RenderTexture(960, 540, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB); g.cam.targetTexture = rt; GameFlow.Ambient(); foreach (var sm in UnityEngine.Object.FindObjectsByType<SkinnedMeshRenderer>(FindObjectsInactive.Include)) sm.forceMatrixRecalculationPerRender = true;
+        void Shot(string n) { g.cam.Render(); RenderTexture.active = rt; var t = new Texture2D(960, 540, TextureFormat.RGB24, false); t.ReadPixels(new Rect(0, 0, 960, 540), 0, 0); t.Apply(); File.WriteAllBytes("Build/stills/" + n + ".png", t.EncodeToPNG()); RenderTexture.active = null; }
+        var done = new HashSet<string>();
+        for (int seed = 1; seed < 200; seed++)
+        {
+            UnityEngine.Random.InitState(seed); var p = new PlayModel(sc, fig, g.ball, g.trail, g.dust, 9, true);
+            string key = p.kind == PlayKind.Tag ? (done.Contains("tag") ? "tag" + seed : "tag") : p.th.isPitcher ? "bunt" : p.kind == PlayKind.Normal ? "ground" : null; if (key == null || !done.Add(key)) continue;
+            if (key == "tag")
+            {
+                var F = fig["F1B"]; float near = 9;
+                for (float t = p.tB - 0.3f; t < p.tFreeze; t += 0.02f) { p.Tick(t); foreach (var tp in F.tip) near = Mathf.Min(near, Vector2.Distance(new Vector2(tp.position.x, tp.position.z), new Vector2(sc.Bag.x, sc.Bag.z))); }
+                Debug.Log($"UMP tag seed {seed} delta {p.delta:0.000}: 1B toes come within {near:0.00} m of the bag centre (bag half {sc.bagHalf:0.00}); {p.TagInfo}");
+                int i = 0; foreach (var t in new[] { p.tB - 0.1f, p.tB + 0.08f, p.tK, Mathf.Max(p.tK, p.tR) + 0.12f }) { p.Tick(t); p.ReplayCam(g.cam); Shot(key + "_" + i++); }
+                continue;
+            }
+            float lo = 9, gap = 0; for (float t = p.tHit; t < p.tField; t += 0.01f) { p.Tick(t); lo = Mathf.Min(lo, g.ball.position.y); }
+            for (float t = p.tField; t < p.tB + 0.5f; t += 0.01f) { p.Tick(t); var hold = t < 0 ? fig[p.th.id].glove.position : fig["F1B"].glove.position; if (t > p.tField && (t < -0.35f || t > p.tB)) gap = Mathf.Max(gap, Vector3.Distance(g.ball.position, t < -0.35f ? hold : fig["F1B"].glove.position)); }
+            Debug.Log($"UMP ball {key} seed {seed}: grounder lowest {lo:0.00} m, held ball off its glove by up to {gap:0.00} m, flight {p.tB:0.00} s");
+            int k = 0; foreach (var t in new[] { p.tPitch + 0.2f, p.tHit + 0.12f, (p.tHit + p.tField) / 2, p.tField - 0.08f, p.tB * 0.5f, p.tB - 0.03f })
+            {
+                p.Tick(t); var b = g.ball.position; var side = Vector3.Cross(Vector3.up, (t < p.tField ? new Vector3(0, 0, 1) : (sc.Bag - b)).normalized);
+                PlayModel.Set(g.cam, b + side * 4.5f + Vector3.up * 0.5f - (t < p.tField ? Vector3.zero : (sc.Bag - b).normalized * 1.5f), b, 40); Shot("ball_" + key + "_" + k++);
+            }
+        }
+    }
+
     /* ---------------- Web player ---------------- */
     [MenuItem("Umpire/2. Build Web (release)")] public static void BuildWeb() => Web(true);
     public static void BuildWebFast() => Web(false);
