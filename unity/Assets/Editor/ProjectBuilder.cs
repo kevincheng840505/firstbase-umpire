@@ -439,17 +439,22 @@ public static class ProjectBuilder
             g.localScale = Vector3.one * (hb.size.x * 0.94f / cb.size.x); g.position = new Vector3(hb.center.x, hb.max.y - 0.002f, hb.center.z - 0.045f); g.SetParent(H, true);
         }
         if (!o.helmet) UnityEngine.Object.DestroyImmediate(helm.gameObject);
-        // glove: photogrammetry scan of a real glove (tools/blender/build_scan_glove.py), in the old rig's hand_L frame.
+        // glove: photogrammetry scan of a real glove (tools/blender/build_scan_glove.py); its frame: fingers -Y, thumb +Z, wrist at the origin.
         // "Baseball Glove" by Lead Black Tech, CC BY 4.0 (credits in the README and the title screen)
+        // It is fitted to the Rocketbox hand itself: fingers along wrist -> middle knuckle, thumb side along pinky -> index knuckle.
+        // The scanned glove is a closed shell, so the gloved hand is shrunk to hide inside it (tools/blender check: hand 0.4, glove 2 cm to the back and the wrist).
         Transform G(string n) => glove.GetComponentsInChildren<Transform>(true).First(t => t.name == n);
-        rig.glove = Anchor(bone["hand_L"], bone["hand_L"].TransformPoint(G("pocket_scan").position), "pocket");
+        Vector3 Knuckle(string k) => bb[HL.name.Replace("Hand", "Finger" + k)].position;
+        Vector3 fd = (Knuckle("2") - HL.position).normalized, td = Vector3.ProjectOnPlane(Knuckle("1") - Knuckle("4"), fd).normalized;
+        var gRot = Quaternion.LookRotation(td, -fd); var gPos = HL.position + gRot * new Vector3(-0.02f, 0.02f, 0);
+        if (o.glove) HL.localScale = Vector3.one * 0.4f; // before any anchor goes on the hand
+        rig.glove = Anchor(HL, gPos + gRot * G("pocket_scan").position, "pocket");
         if (o.glove)
         {
             var g = new GameObject("glove", typeof(MeshFilter), typeof(MeshRenderer)); g.GetComponent<MeshFilter>().sharedMesh = G("glove_scan").GetComponent<MeshFilter>().sharedMesh;
             g.GetComponent<MeshRenderer>().sharedMaterial = Mat("glove_scan", Color.white, 0.38f, 0, Tex + "glove_scan.jpg", Tex + "glove_scan_n.png", true);
-            g.transform.SetParent(bone["hand_L"], false); g.transform.SetParent(HL, true);
+            g.transform.SetPositionAndRotation(gPos, gRot); g.transform.SetParent(HL, true);
         }
-        rig.glove.SetParent(HL, true);
         if (o.bat)
         {
             var b = new GameObject("bat").transform; b.SetParent(bone["torso"], false); b.localPosition = new Vector3((rest["sh_R"].x - rest["torso"].x) * 0.55f, rest["sh_R"].y - rest["torso"].y + 0.12f, -0.12f);
