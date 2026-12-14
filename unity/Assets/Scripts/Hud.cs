@@ -204,7 +204,7 @@ public class Hud : MonoBehaviour
         string[] li = { "每局 10 球，每一球都是一壘上的「刺殺 vs. 上壘」。", "畫面停住後，你有 3 秒下判決：<color=#2fd27a>SAFE</color> 或 <color=#ff4b3e>OUT</color>。", "球比腳先到 → OUT；腳比球先到（或同時）→ SAFE。", "注意聽：「啪」是球進手套，「咚」是腳踩壘包。", "小心！一壘手的腳如果在接球前離開壘包，就算球先到也是 SAFE。", "你是站在場內的一壘審：擊球後會跑進內野站位。越後面的球，越看不到野手傳球，只能盯著壘包、聽聲音。", "漏接：球掉出手套 → SAFE。", "跳接：一壘手跳起來接，要等他的腳落回壘包才算數。", "觸殺：一壘手離壘接球，手套碰到跑者比跑者踩壘早 → OUT。", "差距越小、判得越快，分數越高；連續答對有連擊加分。" };
         string s = ""; for (int i = 0; i < li.Length; i++) s += (i > 0 ? "\n" : "") + $"{i + 1}.<indent=22>{li[i]}</indent>";
         var t = T(Strip(c, "List", 20, 54, 420), s, 14, regular, C(0xd5dfdb), TextAlignmentOptions.TopLeft); t.textWrappingMode = TextWrappingModes.Normal; t.lineSpacing = 8;
-        var cr = T(R(c, "Credits", Vector2.zero, new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0, 82), new Vector2(-40, 34)), "球員模型：Microsoft Rocketbox（MIT）。打擊頭盔：\"Baseball Helmet\" by Microsoft，Sketchfab，CC BY 4.0。", 11, regular, new Color(Txt.r, Txt.g, Txt.b, 0.6f), TextAlignmentOptions.TopLeft); cr.textWrappingMode = TextWrappingModes.Normal;
+        var cr = T(R(c, "Credits", Vector2.zero, new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0, 82), new Vector2(-40, 34)), "球員模型：Microsoft Rocketbox（MIT）。打擊頭盔：\"Baseball Helmet\" by Microsoft，Sketchfab，CC BY 4.0。手套：\"Baseball Glove\" by Lead Black Tech，Sketchfab，CC BY 4.0（去除商標）。", 11, regular, new Color(Txt.r, Txt.g, Txt.b, 0.6f), TextAlignmentOptions.TopLeft); cr.textWrappingMode = TextWrappingModes.Normal;
         helpClose = Btn(Box(c, "Close", 0.5f, 0, 0, 20, 300, 52), Amber, AmberD, 8, "知道了", 18, black, Dark);
         modal.gameObject.SetActive(false);
     }
