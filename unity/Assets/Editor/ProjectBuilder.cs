@@ -352,6 +352,7 @@ public static class ProjectBuilder
         Debug.Log("UMP mocap stills");
     }
 
+    static GameObject glove;
     static PlayerRig MakePlayer(Opt o, GameObject props, GameObject body, Transform parent)
     {
         var rest = new Dictionary<string, Vector3>(); foreach (var (n, _) in Bones) rest[n] = props.GetComponentsInChildren<Transform>(true).First(t => t.name == n).position;
@@ -438,13 +439,22 @@ public static class ProjectBuilder
             g.localScale = Vector3.one * (hb.size.x * 0.94f / cb.size.x); g.position = new Vector3(hb.center.x, hb.max.y - 0.002f, hb.center.z - 0.045f); g.SetParent(H, true);
         }
         if (!o.helmet) UnityEngine.Object.DestroyImmediate(helm.gameObject);
-        rig.glove = Anchor(bone["hand_L"], bone["hand_L"].TransformPoint(Prop("pocket").position), "pocket");
+        // glove: photogrammetry scan of a real glove (tools/blender/build_scan_glove.py); its frame: fingers -Y, thumb +Z, wrist at the origin.
+        // "Baseball Glove" by Lead Black Tech, CC BY 4.0 (credits in the README and the title screen)
+        // It is fitted to the Rocketbox hand itself: fingers along wrist -> middle knuckle, thumb side along pinky -> index knuckle.
+        // The scanned glove is a closed shell, so the gloved hand is shrunk to hide inside it (tools/blender check: hand 0.4, glove 2 cm to the back and the wrist).
+        Transform G(string n) => glove.GetComponentsInChildren<Transform>(true).First(t => t.name == n);
+        Vector3 Knuckle(string k) => bb[HL.name.Replace("Hand", "Finger" + k)].position;
+        Vector3 fd = (Knuckle("2") - HL.position).normalized, td = Vector3.ProjectOnPlane(Knuckle("1") - Knuckle("4"), fd).normalized;
+        var gRot = Quaternion.LookRotation(td, -fd); var gPos = HL.position + gRot * new Vector3(-0.02f, 0.02f, 0);
+        if (o.glove) HL.localScale = Vector3.one * 0.4f; // before any anchor goes on the hand
+        rig.glove = Anchor(HL, gPos + gRot * G("pocket_scan").position, "pocket");
         if (o.glove)
         {
-            var leather = Mat("glove", Hex(0x7b4a24), 0.4f, 0, null, null, true); var lace = Mat("lace", Hex(0x3a2412), 0.3f);
-            foreach (var t in new[] { Part(bone["hand_L"], "glove", leather), Part(bone["hand_L"], "gloveLace", lace), Part(bone["hand_L"], "gloveWeb", lace) }) t.SetParent(HL, true);
+            var g = new GameObject("glove", typeof(MeshFilter), typeof(MeshRenderer)); g.GetComponent<MeshFilter>().sharedMesh = G("glove_scan").GetComponent<MeshFilter>().sharedMesh;
+            g.GetComponent<MeshRenderer>().sharedMaterial = Mat("glove_scan", Color.white, 0.38f, 0, Tex + "glove_scan.jpg", Tex + "glove_scan_n.png", true);
+            g.transform.SetPositionAndRotation(gPos, gRot); g.transform.SetParent(HL, true);
         }
-        rig.glove.SetParent(HL, true);
         if (o.bat)
         {
             var b = new GameObject("bat").transform; b.SetParent(bone["torso"], false); b.localPosition = new Vector3((rest["sh_R"].x - rest["torso"].x) * 0.55f, rest["sh_R"].y - rest["torso"].y + 0.12f, -0.12f);
@@ -525,6 +535,7 @@ public static class ProjectBuilder
 
         // players
         var group = new GameObject("Players").transform; var props = UnityEngine.Object.Instantiate(Load("players")); var body = Load("players_rb");
+        glove = UnityEngine.Object.Instantiate(Load("glove_scan")); glove.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
         props.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
         BakeMotions(props);
         {   // how high is the mound?
@@ -541,7 +552,7 @@ public static class ProjectBuilder
         var ball = new GameObject("Ball").transform;
         foreach (var (n, m) in new[] { ("ball", Mat("ball", Hex(0xf6f4ee), 0.4f)), ("seam", Mat("seam", Hex(0xc4232b), 0.3f)) })
         { var g = new GameObject(n, typeof(MeshFilter), typeof(MeshRenderer)); g.transform.SetParent(ball, false); g.GetComponent<MeshFilter>().sharedMesh = props.GetComponentsInChildren<Transform>(true).First(t => t.name == n).GetComponent<MeshFilter>().sharedMesh; g.GetComponent<MeshRenderer>().sharedMaterial = m; }
-        UnityEngine.Object.DestroyImmediate(props);
+        UnityEngine.Object.DestroyImmediate(props); UnityEngine.Object.DestroyImmediate(glove);
         mats["ball"].EnableKeyword("_EMISSION"); mats["ball"].SetColor("_EmissionColor", Color.white * 0.12f);
         var trail = ball.gameObject.AddComponent<TrailRenderer>(); trail.time = 0.1f; trail.startWidth = 0.07f; trail.endWidth = 0; trail.emitting = false; trail.minVertexDistance = 0.05f; trail.shadowCastingMode = ShadowCastingMode.Off;
         var tm = Unlit("trail", new Color(1, 1, 1, 0.35f)); Transparent(tm); trail.sharedMaterial = tm;

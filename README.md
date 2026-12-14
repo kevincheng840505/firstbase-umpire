@@ -44,6 +44,8 @@ tools/build.py      把程式碼和模型打包成單一 index.html
 
 打擊頭盔："Baseball Helmet" by Microsoft（Sketchfab），授權 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。
 
+手套（Unity 版）：["Baseball Glove"](https://sketchfab.com/3d-models/baseball-glove-35b2e174e07047f4a7d3442b5ed921c0) by [Lead Black Tech](https://sketchfab.com/drebond)，授權 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。真手套的攝影測量掃描，由 `tools/blender/build_scan_glove.py` 轉正、去除廠牌標誌、縮成約 1 萬面並烘焙貼圖。
+
 重建模型（需要 Blender 4.2 以上，或 `pip install bpy`）：
 
 ```
