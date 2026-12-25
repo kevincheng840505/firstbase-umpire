@@ -25,6 +25,7 @@ before(async () => { w = await boot({ seed: 3, AudioContext: FakeAudio }); F = w
 test('index.html is built from the current src/', () => {
   assert.equal(w.bundledGame.trim(), src('game.js').trim(), 'run python3 tools/build.py');
   assert.ok(w.html.includes(src('park.js').trim()), 'run python3 tools/build.py');
+  assert.ok(w.html.includes(src('bases.js').trim()), 'run python3 tools/build.py');
   assert.ok(w.html.includes(src('style.css').trim()), 'run python3 tools/build.py');
   const markup = src('template.html'); const body = markup.slice(markup.indexOf('<body>'), markup.indexOf('<script>'));
   assert.ok(w.html.includes(body), 'run python3 tools/build.py');

@@ -194,10 +194,11 @@ function syncRb(p) {
 }
 // the bag is a solid 6 cm block: a shoe that comes down over it rests on its top instead of sinking in,
 // and a toe never digs into the dirt
-const BAG_HALF = 0.19 + 0.01;
-const bagIn = v => { const d = _v.copy(v).sub(BAG); return clamp((BAG_HALF - Math.max(Math.abs(d.dot(uH)), Math.abs(d.dot(u2)))) / 0.03, 0, 1); };
+let floorBag = { at: BAG, half: 0.2, h: BAG_H };                // the bag this play is about (all of them lie square to the same lines)
+const setFloor = (at, half, h) => { floorBag = { at, half: half + 0.01, h }; };
+const bagIn = v => { const d = _v.copy(v).sub(floorBag.at); return clamp((floorBag.half - Math.max(Math.abs(d.dot(uH)), Math.abs(d.dot(u2)))) / 0.03, 0, 1); };
 // floor under a sole point: the bag's top over the bag (eased in over its edge), the dirt elsewhere
-const floorAt = P => (BAG_H + 0.004) * bagIn(P);
+const floorAt = P => (floorBag.h + 0.004) * bagIn(P);
 const _from = new T.Vector3(), _to = new T.Vector3(), _tq = new T.Quaternion();
 function turnBone(b, from, to) {               // rotate bone b about its own joint so world direction `from` becomes `to`
   const w = _dq.setFromUnitVectors(_from.copy(from).normalize(), _to.copy(to).normalize()).multiply(quatOf(b, _tq));
@@ -382,9 +383,10 @@ function poseThrow(p, u) {
  * sL oL eL, sR oR eR: arm forward (minus), out to the side, elbow. wide: feet apart. pl: 1 while the left foot is planted. */
 const JOINTS = ['hL', 'kL', 'hR', 'kR', 'tx', 'ty', 'hd', 'sL', 'oL', 'eL', 'sR', 'oR', 'eR', 'wide', 'pl'];
 const SET = { hL: -0.45, kL: 0.8, hR: -0.35, kR: 0.7, tx: 0.35, ty: 0, hd: -0.25, sL: -1.45, oL: 0.15, eL: -0.5, sR: -0.9, oR: -0.15, eR: -1.1, wide: 0.08, pl: 1 };
-const track = rows => {
+const track = (rows, more = []) => {
+  const names = [...JOINTS, ...more];
   let last = {}; const keys = rows.map(([t, k]) => [t, last = { ...last, ...k }]), at = keys.map(k => k[0]);
-  const val = JOINTS.map(j => keys.map(k => k[1][j]));
+  const val = names.map(j => keys.map(k => k[1][j]));
   const slope = val.map(v => v.map((_, i) => {           // no overshoot: flat at every turning point
     if (!i || i === v.length - 1) return 0;
     const a = (v[i] - v[i - 1]) / (at[i] - at[i - 1]), b = (v[i + 1] - v[i]) / (at[i + 1] - at[i]); return a * b <= 0 ? 0 : 2 * a * b / (a + b);
@@ -392,7 +394,7 @@ const track = rows => {
   return t => {
     let i = 0; while (i < at.length - 2 && t > at[i + 1]) i++;
     const h = at[i + 1] - at[i], u = clamp((t - at[i]) / h, 0, 1), u2 = u * u, u3 = u2 * u, out = {};
-    JOINTS.forEach((j, n) => { const v = val[n], m = slope[n]; out[j] = (2 * u3 - 3 * u2 + 1) * v[i] + (u3 - 2 * u2 + u) * h * m[i] + (3 * u2 - 2 * u3) * v[i + 1] + (u3 - u2) * h * m[i + 1]; });
+    names.forEach((j, n) => { const v = val[n], m = slope[n]; out[j] = (2 * u3 - 3 * u2 + 1) * v[i] + (u3 - 2 * u2 + u) * h * m[i] + (3 * u2 - 2 * u3) * v[i + 1] + (u3 - u2) * h * m[i + 1]; });
     return out;
   };
 };
@@ -435,15 +437,16 @@ const F1 = {
     [TAG_DT + 0.16, { tx: 0.58, ty: -0.05, sL: -1.3, oL: 0.35, eL: -0.35 }],                                                                // the glove rides back with the runner
     [TAG_DT + 0.6, { hL: -0.45, kL: 0.7, hR: -0.35, kR: 0.65, tx: 0.22, ty: 0, hd: -0.1, sL: -1.9, oL: 0.25, eL: -1.0, sR: -0.4, eR: -0.8 }]]),
 };
-function poseF1(p, clip, t) {
-  const k = F1[clip](t);
+// k: a row of joints; mir swaps left and right
+function poseKeys(p, k, mir = false) {
+  const L = mir ? 'R' : 'L', R = mir ? 'L' : 'R', m = mir ? -1 : 1;
   reset(p);
-  p.hip.L.rotation.set(k.hL, 0, k.wide); p.hip.R.rotation.set(k.hR, 0, -k.wide); p.kn.L.rotation.x = k.kL; p.kn.R.rotation.x = k.kR;
-  p.torso.rotation.set(k.tx, k.ty, 0); p.head.rotation.set(k.hd, -k.ty * 0.8, 0);
-  p.sh.L.rotation.set(k.sL, 0, k.oL); p.el.L.rotation.x = k.eL; p.sh.R.rotation.set(k.sR, 0, k.oR); p.el.R.rotation.x = k.eR;
+  p.hip[L].rotation.set(k.hL, 0, m * k.wide); p.hip[R].rotation.set(k.hR, 0, -m * k.wide); p.kn[L].rotation.x = k.kL; p.kn[R].rotation.x = k.kR;
+  p.torso.rotation.set(k.tx, m * k.ty, 0); p.head.rotation.set(k.hd, -m * k.ty * 0.8, 0);
+  p.sh[L].rotation.set(k.sL, 0, m * k.oL); p.el[L].rotation.x = k.eL; p.sh[R].rotation.set(k.sR, 0, m * k.oR); p.el[R].rotation.x = k.eR;
   if (p.rbLeg) p.rbLeg.L.plant = k.pl > 0.9;
-  ground(p);
 }
+function poseF1(p, clip, t) { poseKeys(p, F1[clip](t)); ground(p); }
 // batter: his stance, then the swing; u = seconds after contact. The bat lies in both hands, the thumbs (a hand joint's +z) up the handle
 function poseSwing(p, u) { poseStand(p); motion(p, 'batIdle', u); motion(p, 'hit', CLIP.hit.key + u, ease((u + CLIP.hit.key) / 0.3)); }
 const _bd = new T.Vector3(), _bu = new T.Vector3(), _bx = new T.Vector3(), UP = V(0, 1, 0);
@@ -469,6 +472,29 @@ const fig = {
   R: makePlayer({ kit: 'away', variant: 'B', helmet: true, bat: true }),
   LF: makePlayer({ ...HOMETEAM, variant: 'B' }), CF: makePlayer({ ...HOMETEAM, variant: 'A' }), RF: makePlayer({ ...HOMETEAM, variant: 'B' }),
 };
+/* catcher's chest protector and shin guards: his own jersey and trousers once more, pushed out into padding and cut to shape in the shader, so
+ * they bend with him. Shapes are measured on the body as modelled (metres, facing +z): `inside` is the distance in from the edge */
+{
+  const SHAPE = {
+    rb_upper: `float inside(vec3 p) { float w = mix(0.15, 0.2, smoothstep(1.0, 1.2, p.y)) - 0.05 * smoothstep(1.36, 1.5, p.y); return min(min(w - abs(p.x), p.z + 0.02), min(p.y - 0.99 - 0.6 * p.x * p.x, 1.485 - 0.07 * (1.0 - smoothstep(0.05, 0.1, abs(p.x))) - p.y)); }
+      float thick(vec3 p) { return 0.024; } float seam(vec3 p) { float a = abs(fract((p.y + 0.35 * abs(p.x)) / 0.075) - 0.5) * 0.075; return min(a, abs(abs(p.x) - 0.075) + 0.02 * step(1.36, p.y)); }`,
+    rb_lower: `float inside(vec3 p) { return min(min(p.z + 0.012, p.y - 0.1), min(0.6 - p.y, 0.4 - abs(p.x))); }
+      float thick(vec3 p) { return 0.022 + 0.016 * smoothstep(0.09, 0.02, abs(p.y - 0.5)); } float seam(vec3 p) { return p.y > 0.41 ? min(abs(p.y - 0.42), abs(p.y - 0.57)) : abs(fract(p.y / 0.1) - 0.5) * 0.1; }`,
+  };
+  const pads = [];
+  fig.C.rb.scene.traverse(o => { if (o.isSkinnedMesh && o.name.endsWith('_1')) pads.push(o); });
+  for (const o of pads) {
+    const part = o.name.startsWith('rb_upper') ? 'rb_upper' : 'rb_lower', m = new T.MeshStandardMaterial({ color: 0x1a2336, roughness: 0.5, side: T.DoubleSide });
+    m.onBeforeCompile = sh => {
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vBody;\n${SHAPE[part]}`)
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBody = position; transformed += normal * (0.002 + thick(position) * smoothstep(0.0, 0.03, inside(position)));');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vBody;\n${SHAPE[part]}`)
+        .replace('#include <map_fragment>', 'float edge = inside(vBody); if (edge < 0.0) discard;\ndiffuseColor.rgb *= mix(0.35, 1.0, smoothstep(0.001, 0.009, seam(vBody))); diffuseColor.rgb = mix(vec3(0.42, 0.03, 0.045), diffuseColor.rgb, smoothstep(0.007, 0.009, edge));');
+    };
+    m.customProgramCacheKey = () => 'pad-' + part;
+    const pad = o.clone(); pad.name = 'pad'; pad.material = m; pad.skeleton = o.skeleton; pad.castShadow = false; pad.receiveShadow = true; pad.frustumCulled = false; o.parent.add(pad);
+  }
+}
 const SPOT = { SS: V(9, 0, 32), '3B': V(18, 0, 24.5), '2B': V(-10.5, 0, 35), P: V(0, 0, 18.4) };
 
 /* ball, trail, dust */
@@ -509,9 +535,11 @@ const rot = (v, a) => V(v.x * Math.cos(a) + v.z * Math.sin(a), 0, -v.x * Math.si
 // where the umpire stands and because more of them are trick plays.
 const MIN_GAP = 0.025;
 const TRICKS = [['drop', 2], ['jump', 3], ['tag', 4], ['pulled', 4]];   // and the first ball each can turn up on
+const gap = diff => rand(lerp(0.07, MIN_GAP, diff), lerp(0.2, 0.08, diff));
 function makePlay(i, pulledLeft, force, side) {      // force: the kind of play; side: 1 the ball first, -1 the foot first
   const diff = i / 9;
-  let mag = rand(lerp(0.07, MIN_GAP, diff), lerp(0.2, 0.08, diff)), sign = rng() < 0.5 ? 1 : -1;
+  setFloor(BAG, 0.19, BAG_H); parked = false; for (const f of Object.values(fig)) { f.root.visible = true; if (f.rbLeg) f.rbLeg.L.plant = false; }
+  let mag = gap(diff), sign = rng() < 0.5 ? 1 : -1;
   // situations: a clean catch, the foot pulled off the bag, a dropped ball, a leap for a high throw, a swipe tag
   const may = TRICKS.filter(([k, from]) => i >= from && (k !== 'pulled' || pulledLeft));
   let kind = may.length && rng() < lerp(0.3, 0.65, (i - 2) / 7) ? pick(may)[0] : 'normal';
@@ -671,7 +699,7 @@ function runnerDist(p, t) {
 }
 
 /* ---------------- world update (deterministic in t) ---------------- */
-// catcher, plate umpire and outfielders hold one pose all game: set it once instead of every frame
+// catcher, plate umpire and outfielders hold one pose through a play here: set it once instead of every frame
 let parked = false;
 function parkExtras() {
   poseCrouch(fig.C); place(fig.C, V(0, 0, -1.0), 0);
@@ -683,6 +711,7 @@ function parkExtras() {
 }
 function update(t) {
   const p = play; if (!p) return;
+  if (p.update) return p.update(t);
   const th = p.th;
   if (!parked) { parked = true; parkExtras(); }
   for (const k of ['SS', '3B', '2B', 'P']) {
@@ -825,6 +854,7 @@ function angDiff(a, b) { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; wh
 /* ---------------- cameras ---------------- */
 function liveCam(t) {
   const p = play;
+  if (p && p.camera) return p.camera(t);
   if (!p || !p.u0) return;
   // position: set in foul ground, then a run into the infield once the ball is hit
   const r0 = p.tHit + 0.15, r1 = p.tHit + 1.55;
@@ -848,6 +878,7 @@ function liveCam(t) {
 }
 function replayCams() {
   const p = play;
+  if (p.replay) return p.replay();
   setFov(cam.aspect > 1 ? 44 : 42);
   cam.position.copy(BAG).addScaledVector(FOUL, 4.6).addScaledVector(uH, 1.6).setY(1.5);
   cam.lookAt(BAG.clone().addScaledVector(u2, 0.4).setY(cam.aspect > 1 ? 0.35 : 0.7));
@@ -868,6 +899,22 @@ function titleCam(dt) {
   cam.fov = wide ? 46 : 62;
   cam.position.set(Math.sin(a) * 30, 7.5 + Math.sin(titleTime * 0.13) * 1.5, 22 - Math.cos(a) * 34);
   cam.lookAt(wide ? 7 * Math.cos(a) : 0, wide ? 4.5 : 0, 26 + (wide ? 7 * Math.sin(a) : 0)); cam.updateProjectionMatrix();
+}
+
+/* ---------------- the other bases (src/bases.js) ---------------- */
+const bases = window.__buildBases({
+  V, clamp, lerp, ease, rand, pick, chance: k => rng() < k, heading, flat, angDiff, fig, track, SET, F1, poseKeys, poseRun, poseReady, poseStand, poseField, poseThrow, poseCrouch, motion, clipOf: CLIP,
+  place, syncRb, reset, ground, wpos, turnBone, ball, ghosts, dust, SPOT, HOME, B1, B2, B3, G, BALL_R, HIT_PT, cam, camA, camB, setFov, setFloor, grounder, gap,
+  armOf: p => ({ upper: p.rb.bones[RB_MAP[3][1]], fore: p.rb.bones[RB_MAP[4][1]] }), leg: (p, s) => p.rbLeg[s], heel: (p, s) => p.rbSole[s === 'L' ? 2 : 3],
+  show: p => { play = p; if (!parked) { parked = true; parkExtras(); } fig.U.root.visible = p.base !== 'home'; for (const f of Object.values(fig)) if (f.rbLeg) f.rbLeg.L.plant = false; },
+});
+const NAMES = { '1b': '一壘', '2b': '二壘', '3b': '三壘', home: '本壘', mix: '混合' };
+const KINDS = { '1b': [['normal', '一般'], ['pulled', '腳離壘'], ['drop', '漏接'], ['jump', '跳接'], ['tag', '觸殺']], ...bases.KINDS, mix: [] };
+// one ball at the base chosen on the title page; 'mix' draws a base for every ball
+function newPlay(at, i, trapsLeft, force, side) {
+  const b = at === 'mix' ? pick(['1b', '2b', '3b', 'home']) : at;
+  if (b === '1b') return makePlay(i, trapsLeft, force, side);
+  parked = false; return bases.make(b, i, trapsLeft, force, side);
 }
 
 /* ---------------- audio ---------------- */
@@ -938,6 +985,7 @@ const SFX = {
   thud: w => { clip(w, any('step', 3), 0.6, vary()); tone(w, 95, 45, 0.11, 0.9); },      // the shoe, and the hollow of the bag under it
   tag: w => { clip(w, any('pop', 3), 0.55, 0.72); },
   step: w => { clip(w, any('step', 3), 0.6, vary()); tone(w, 120, 60, 0.08, 0.5); },
+  slide: w => clip(w, 'slide', 0.55, vary()),
   bounce: w => clip(w, any('step', 3), 0.3, 1.2),
   good: w => { tone(w, 880, 880, 0.1, 0.2); tone(w + 0.1, 1320, 1320, 0.18, 0.2); },
   bad: w => { tone(w, 180, 120, 0.3, 0.2, 'sawtooth'); },
@@ -952,7 +1000,9 @@ function speak(word) {
 const N = 10, DECIDE = 3.0;
 // mode: 'game' ten balls, 'daily' the same ten for everyone that day, 'practice' as many as you like with no clock and no score.
 // warm: free balls left before somebody's very first game
+let base = NAMES[store.get('fbu-base')] ? store.get('fbu-base') : '1b';             // where he umpires
 let mode = 'game', warm = 0, drill = { kind: '', n: 0, ok: 0 };
+const bestKey = () => (base === '1b' ? 'fbu-best' : `fbu-best-${base}`), where = () => (mode === 'daily' ? '1b' : base);
 const free = () => mode === 'practice' || warm > 0;
 // the day turns over at midnight in Taiwan, wherever the player is
 const today = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
@@ -979,7 +1029,7 @@ function refreshStats() {
 
 function startGame(m = 'game') {
   initAudio();
-  mode = m; warm = m !== 'practice' && !store.get('fbu-warm') ? 2 : 0; day = today();
+  mode = m; warm = m !== 'practice' && where() === '1b' && !store.get('fbu-warm') ? 2 : 0; day = today();
   results = []; score = 0; streak = 0; pulledLeft = true; Object.assign(drill, { n: 0, ok: 0 });
   state = 'title';
   $('title').classList.add('hidden'); $('summary').classList.add('hidden'); $('app').classList.remove('on-title');
@@ -1002,37 +1052,41 @@ function nextPlay() {
   if (!free() && results.length >= N) return showSummary();
   const i = results.length;
   if (warm) makePlay(0, false, 'normal', warm === 2 ? 1 : -1);      // a plain OUT, then a plain SAFE
-  else if (mode === 'practice') makePlay(Math.floor(rand(1, N)), true, drill.kind);
+  else if (mode === 'practice') newPlay(base, Math.floor(rand(1, N)), true, drill.kind);
   else if (mode === 'daily') { rng = seeded(`${day}/${i}`); makePlay(i, pulledLeft); rng = Math.random; }
-  else makePlay(i, pulledLeft);
+  else newPlay(base, i, pulledLeft);
   if (play.pulled) pulledLeft = false;
   state = 'intro'; simT = play.tStart; introUntil = performance.now() + 900;
   const cd = $('countdown'); cd.textContent = ballName(); cd.classList.add('show');
   ui.calls.classList.remove('hidden'); ui.after.classList.add('hidden');
   setButtons(false); ui.safe.classList.remove('chosen'); ui.out.classList.remove('chosen');
-  ui.prompt.textContent = warm ? '看壘包：球先到，還是腳先到？' : mode === 'practice' ? HINT[drill.kind] : '注意一壘…'; ui.timerTxt.textContent = ''; ui.timerBar.style.width = '0';
+  $('bugName').textContent = NAMES[play.base || '1b'] + '審';
+  ui.prompt.textContent = warm ? '看壘包：球先到，還是腳先到？' : mode === 'practice' ? HINT[drill.kind] : `注意${NAMES[play.base || '1b']}…`; ui.timerTxt.textContent = ''; ui.timerBar.style.width = '0';
   paintDrill(); refreshStats();
 }
 /* practice and warm-up: what to look for, and labels on the two things to compare */
-const HINT = { '': '看壘包，聽「啪」和「咚」哪個先', normal: '眼睛看腳，耳朵聽球進手套', pulled: '接球時，一壘手的腳還在壘包上嗎？', drop: '球有沒有留在手套裡？', jump: '要等一壘手的腳落回壘包', tag: '手套碰到人，和腳踩到壘包，哪個先？' };
+const HINT = { '': '看壘包，聽「啪」和「咚」哪個先', normal: '眼睛看腳，耳朵聽球進手套', pulled: '接球時，一壘手的腳還在壘包上嗎？', drop: '球有沒有留在手套裡？', jump: '要等一壘手的腳落回壘包', tag: '手套碰到人，和腳踩到壘包，哪個先？',
+  empty: '碰到人的手套裡有球嗎？', over: '他停在壘包上，還是滑過頭了？', miss: '腳有沒有真的碰到本壘板？', block: '捕手拿到球之前，有沒有擋住路線？' };
 function paintDrill() {
   const on = free() && state !== 'title';
   $('app').classList.toggle('free-play', on);
   $('drill').classList.toggle('hidden', !on); if (!on) { setMarks(false); fitStage(); return; }
   $('drillTxt').textContent = warm ? '暖身球不計分' : drill.n ? `練習 ${drill.n} 球，對 ${drill.ok} 球` : '不限時，不計分';
   $('drillKinds').classList.toggle('hidden', warm > 0);
-  for (const b of $('drillKinds').children) b.classList.toggle('on', b.dataset.kind === drill.kind);
+  const list = [['', '全部'], ...KINDS[base]];
+  $('drillKinds').innerHTML = list.map(([k, name]) => `<button data-kind="${k}" class="${k === drill.kind ? 'on' : ''}">${name}</button>`).join('');
   $('btnDrillEnd').textContent = warm ? '跳過暖身' : '結束練習';
   fitStage();
 }
 // on a phone held upright the bar takes its height from the picture
 function fitStage() { if (stage.clientHeight !== H || stage.clientWidth !== W) resize(); }
-const MARKS = [['markA', () => wpos(fig.F1B.glove)], ['markB', () => BAG.clone().setY(BAG_H)]];
+const MARKS = [['markA', () => wpos(fig[play.take || 'F1B'].glove)], ['markB', () => floorBag.at.clone().setY(floorBag.h)]];
 function setMarks(on) { for (const [id] of MARKS) $(id).classList.toggle('show', on); }
 function moveMarks() {
   const on = free() && (state === 'live' || state === 'decide') && simT > play.tRel - 0.3; setMarks(on); if (!on) return;
   for (const [id, at] of MARKS) { const v = at().project(cam); $(id).style.transform = `translate(${((v.x + 1) / 2 * W).toFixed(1)}px,${((1 - v.y) / 2 * H).toFixed(1)}px)`; }
   // during the warm-up they light up as it happens; in practice that would give the answer away
+  $('markA').querySelector('span').innerHTML = play.type === 'tag' || play.kind === 'tag' ? '<b>啪</b>球進手套，再觸殺' : '<b>啪</b>球進手套';
   $('markA').classList.toggle('hit', warm > 0 && simT >= play.tB); $('markB').classList.toggle('hit', warm > 0 && simT >= play.tR);
 }
 function beginLive() {
@@ -1043,12 +1097,15 @@ function beginLive() {
   if (actx) {
     cancelScheduled();
     const lead = 0.06 - p.tStart;
+    if (p.sounds) for (const [name, t] of p.sounds) { if (lead + t > 0) sfx(name, lead + t); }
+    else {
     sfx('crack', lead + p.tHit); sfx('pitchPop', lead + p.tField);
     sfx('pop', lead + p.tB); sfx('thud', lead + p.tR);
     if (p.kind === 'tag') sfx('tag', lead + p.tK);
     if (p.kind === 'jump') sfx('step', lead + p.tK);
     if (p.kind === 'drop') sfx('bounce', lead + p.tB + 0.42);
-    murmur(0.25, lead + p.tField, 0.12);          // the park holds its breath
+    }
+    murmur(0.25, lead + Math.max(p.tStart, p.tField), 0.12);          // the park holds its breath
   }
 }
 // screen readers hear whole seconds, not the ten-times-a-second display
@@ -1090,6 +1147,7 @@ function decide(call) {
   bannerTimer = setTimeout(() => { hideBanner(); startReplay(); }, 1700);
 }
 function diffText(p) {
+  if (p.text) return p.text.diff;
   const ms = Math.round(Math.abs(p.delta) * 1000);
   if (p.kind === 'drop') return '一壘手漏接';
   if (p.kind === 'tag') return p.delta > 0 ? `觸殺早 ${ms} 毫秒` : `腳早 ${ms} 毫秒`;
@@ -1108,8 +1166,9 @@ function showBanner(correct, timeout, pts) {
   else if (p.pulled) main = '眼尖！腳離壘';
   else if (p.kind === 'drop') main = '看到漏接了！';
   else main = ms < 40 ? '千鈞一髮！' : ms < 60 ? '毫釐之間！' : ms < 110 ? '看得一清二楚！' : '正確判決！';
+  if (p.text && p.kind !== 'normal' && !timeout) main = correct ? p.text.hit : p.text.miss;
   $('bnMain').textContent = main;
-  const why = { pulled: '一壘手接球前腳已離開壘包', drop: '一壘手沒接穩，跑者安全上壘', tag: '觸殺：看手套碰到跑者和腳踩壘哪個先', jump: '跳接：要等一壘手的腳落回壘包' }[p.kind]
+  const why = p.text ? p.text.why : { pulled: '一壘手接球前腳已離開壘包', drop: '一壘手沒接穩，跑者安全上壘', tag: '觸殺：看手套碰到跑者和腳踩壘哪個先', jump: '跳接：要等一壘手的腳落回壘包' }[p.kind]
     || (free() ? (p.delta > 0 ? '「啪」在「咚」前面，球先到' : '「咚」在「啪」前面，腳先到') : '下一球扳回來！');
   $('bnPts').textContent = correct && !free() ? `+${fmt(pts)} 分` + (streak > 1 ? `　${streak} 連擊` : '') : why;
   b.classList.add('show');
@@ -1124,8 +1183,9 @@ function startReplay() {
   state = 'replay';
   replayCams();
   $('replayTag').style.display = 'flex';
-  $('replayDelta').textContent = diffText(p) + (p.pulled ? '，腳離壘' : '');
-  $('insetA').querySelector('span').textContent = p.kind === 'jump' ? '一壘手落地' : p.kind === 'tag' ? '觸殺' : '手套';
+  $('replayDelta').textContent = diffText(p) + (p.pulled && !p.text ? '，腳離壘' : '');
+  $('insetA').querySelector('span').textContent = p.text ? p.text.insetA : p.kind === 'jump' ? '一壘手落地' : p.kind === 'tag' ? '觸殺' : '手套';
+  $('insetB').querySelector('span').textContent = p.text ? p.text.insetB : '跑者的腳';
   $('insetA').classList.remove('hit'); $('insetB').classList.remove('hit');
   layoutInsets(true);
 }
@@ -1135,7 +1195,7 @@ function stopReplay() {
   layoutInsets(false);
 }
 /* what somebody's calls so far give away. log: [margin in ms (+ ball first), called, right call, kind], newest last */
-const BANDS = [25, 45, 70, 110], CLOSE = ['normal', 'tag', 'jump'], TRICK_NAME = { pulled: '腳離壘', drop: '漏接', jump: '跳接', tag: '觸殺' };
+const BANDS = [25, 45, 70, 110], CLOSE = ['normal', 'tag', 'jump'], TRICK_NAME = { pulled: '腳離壘', drop: '掉球', jump: '跳接', tag: '離壘觸殺', empty: '空手套', over: '滑過頭', miss: '沒踩到本壘', block: '捕手擋路' };
 function analyse(log) {
   const close = log.filter(r => CLOSE.includes(r[3])), right = r => r[1] === r[2];
   const bands = BANDS.map((from, i) => { const q = close.filter(r => Math.abs(r[0]) >= from && Math.abs(r[0]) < (BANDS[i + 1] || 1e9)); return { from, n: q.length, ok: q.filter(right).length }; });
@@ -1165,14 +1225,14 @@ function showSummary(again = false) {              // again: today's ten, looked
   stopReplay(); paintDrill();
   const ok = results.filter(r => r.correct).length;
   const rts = results.filter(r => !r.timeout).map(r => r.rt);
-  const best = +store.get('fbu-best') || 0;
-  const isNew = !again && score > best; if (isNew) store.set('fbu-best', String(score));
+  const key = mode === 'daily' ? 'fbu-best' : bestKey(), best = +store.get(key) || 0;
+  const isNew = !again && score > best; if (isNew) store.set(key, String(score));
   if (!again) {
     store.set('fbu-log', JSON.stringify([...load('fbu-log', []), ...results.filter(r => !r.timeout).map(r => [Math.round(r.delta * 1000), r.you, r.call, r.kind])].slice(-100)));
     if (mode === 'daily') store.set('fbu-daily', JSON.stringify({ day, score, results }));
   }
   const ranks = [[15000, '傳奇裁判'], [12000, '職棒一軍裁判'], [9000, '職棒二軍裁判'], [6000, '業餘聯盟裁判'], [3000, '社區球賽裁判'], [0, '見習裁判']];
-  $('smMode').textContent = mode === 'daily' ? `每日十球　${dayName(day)}` : '';
+  $('smMode').textContent = mode === 'daily' ? `每日十球　${dayName(day)}` : base === 'mix' ? '四個壘包混合' : `${NAMES[base]}審`;
   $('smRank').textContent = ranks.find(r => score >= r[0])[1];
   $('smScore').textContent = fmt(score);
   $('smAcc').textContent = Math.round(ok / N * 100) + '%';
@@ -1186,15 +1246,16 @@ function showSummary(again = false) {              // again: today's ten, looked
 }
 const dayName = d => `${+d.slice(5, 7)} 月 ${+d.slice(8)} 日`;
 function paintTitle() {
-  const b = +store.get('fbu-best') || 0, d = dailyDone();
-  $('tBest').textContent = b ? `最佳紀錄 ${fmt(b)} 分` : '';
+  const b = +store.get(bestKey()) || 0, d = dailyDone();
+  $('tBest').textContent = b ? `${NAMES[base]}最佳紀錄 ${fmt(b)} 分` : '';
+  $('basePick').innerHTML = Object.entries(NAMES).map(([k, name]) => `<button data-base="${k}" class="${k === base ? 'on' : ''}" aria-pressed="${k === base}">${name}</button>`).join('');
   $('btnDaily').innerHTML = `每日十球<small>${d ? `今天 ${fmt(d.score)} 分` : '每天同一組題目'}</small>`;
   $('btnDaily2').textContent = d ? '今天的十球' : '每日十球'; $('btnDaily2').classList.toggle('hidden', state === 'summary' && mode === 'daily');
 }
 const SITE = 'https://kevincheng840505.github.io/firstbase-umpire/';
 function shareText() {
   const ok = results.filter(r => r.correct).length;
-  return `⚾ SAFE or OUT ${mode === 'daily' ? `每日十球 ${dayName(day)}` : '一壘審挑戰'}\n${results.map(r => (r.correct ? '🟩' : r.timeout ? '⬜' : '🟥')).join('')}\n${$('smRank').textContent}｜${fmt(score)} 分｜正確 ${ok}/${N}\n${SITE}`;
+  return `⚾ SAFE or OUT ${mode === 'daily' ? `每日十球 ${dayName(day)}` : base === '1b' ? '一壘審挑戰' : `${NAMES[base]}${base === 'mix' ? '' : '審'}挑戰`}\n${results.map(r => (r.correct ? '🟩' : r.timeout ? '⬜' : '🟥')).join('')}\n${$('smRank').textContent}｜${fmt(score)} 分｜正確 ${ok}/${N}\n${SITE}`;
 }
 let toastTimer = null;
 function toast(msg, ms = 1600) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms); }
@@ -1292,15 +1353,17 @@ function frame(now) {
     if (r.t < r.end) {
       const near = r.t > r.a - 0.12 && r.t < r.b + 0.12;
       r.t += dt * (near ? 0.07 : 0.3);
-      if (!r.popped && r.t >= p.tK) { r.popped = true; sfx(p.kind === 'tag' ? 'tag' : p.kind === 'jump' ? 'step' : 'pop'); markInset('insetA', p.tK <= p.tR); }
+      if (!r.popped && r.t >= p.tK) { r.popped = true; sfx(p.kind === 'tag' || p.type === 'tag' ? 'tag' : p.kind === 'jump' ? 'step' : 'pop'); markInset('insetA', p.tK <= p.tR); }
       if (!r.thudded && r.t >= p.tR) { r.thudded = true; sfx('thud'); markInset('insetB', p.tR < p.tK); }
     } else if ((r.hold += dt) > 1.6) { r.t = r.a - 0.85; r.hold = 0; r.popped = r.thudded = false; $('insetA').classList.remove('hit'); $('insetB').classList.remove('hit'); }
     update(r.t);
   }
   moveMarks(); render();
 }
+const SLOW = { drop: ['球掉了', '安全'], empty: ['沒有球', '安全'], over: ['離壘觸殺', '先到，又離壘'], miss: ['觸殺', '沒踩到'], block: ['還沒有球', '被擋住'], pulled: ['球到了', '腳離壘'] };
 function markInset(id, first) {
   const p = play, el = $(id); el.classList.add('hit');
+  if (p.text && p.kind !== 'normal') { el.querySelector('em').textContent = SLOW[p.kind][id === 'insetA' ? 0 : 1]; return; }
   el.querySelector('em').textContent = id === 'insetA' && p.kind === 'drop' ? '漏接！' : first ? '先到！' : `晚 ${Math.round(Math.abs(p.delta) * 1000)} ms`;
 }
 let debugCam = null, debugT = null;
@@ -1337,7 +1400,9 @@ $('btnPractice').onclick = $('btnPractice2').onclick = () => startGame('practice
 $('btnHome').onclick = goHome;
 $('btnDaily').disabled = $('btnPractice').disabled = false;
 $('btnDrillEnd').onclick = () => { if (!warm) return goHome(); store.set('fbu-warm', '1'); cancelScheduled(); warm = 0; state = 'title'; nextPlay(); };
-for (const b of $('drillKinds').children) b.onclick = () => { drill.kind = b.dataset.kind; if (state === 'result' || state === 'replay' || state === 'intro') nextPlay(); else paintDrill(); };
+const setBase = b => { base = b; drill.kind = ''; store.set('fbu-base', b); paintTitle(); };
+$('basePick').onclick = e => { const b = e.target.closest('button'); if (b) setBase(b.dataset.base); };
+$('drillKinds').onclick = e => { const b = e.target.closest('button'); if (!b) return; drill.kind = b.dataset.kind; if (state === 'result' || state === 'replay' || state === 'intro') nextPlay(); else paintDrill(); };
 ui.safe.onclick = () => decide('SAFE');
 ui.out.onclick = () => decide('OUT');
 $('btnNext').onclick = () => { if (state === 'result' || state === 'replay') nextPlay(); };
@@ -1407,7 +1472,7 @@ let lost = null;
 $('btnLost').onclick = () => location.reload();
 
 // test hook (used by automated checks)
-window.__fbu = { info: () => renderer.info, get quality() { return quality; }, liveCam: t => liveCam(t), project: v => { cam.updateMatrixWorld(); return v.clone().project(cam); }, debugCam: v => { debugCam = v; }, debugT: v => { debugT = v; }, update: t => update(t), makePlay: (i, pl, k, side) => makePlay(i, pl, k, side), analyse, startDaily, goHome, seeded, get free() { return free(); }, drill, shareText, fig: () => fig, get ball() { return ball; }, get state() { return state; }, get play() { return play; }, get simT() { return simT; }, decide, nextPlay, startGame, get results() { return results; } };
+window.__fbu = { info: () => renderer.info, get quality() { return quality; }, liveCam: t => liveCam(t), project: v => { cam.updateMatrixWorld(); return v.clone().project(cam); }, debugCam: v => { debugCam = v; }, debugT: v => { debugT = v; }, update: t => update(t), makePlay: (i, pl, k, side) => makePlay(i, pl, k, side), newPlay, setBase, analyse, startDaily, goHome, seeded, get free() { return free(); }, drill, shareText, fig: () => fig, get ball() { return ball; }, get state() { return state; }, get play() { return play; }, get simT() { return simT; }, decide, nextPlay, startGame, get results() { return results; } };
 
 resize();
 refreshStats();
