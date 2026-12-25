@@ -8,6 +8,7 @@ root = pathlib.Path(__file__).resolve().parent.parent
 tpl = (root / 'src/template.html').read_text(encoding='utf-8')
 css = (root / 'src/style.css').read_text(encoding='utf-8')
 game = (root / 'src/game.js').read_text(encoding='utf-8')
+park = (root / 'src/park.js').read_text(encoding='utf-8')
 three = (root / 'vendor/three.module.min.js').read_text(encoding='utf-8')
 
 # turn the ES module's trailing `export{a as B,...};` into `window.THREE={B:a,...}`
@@ -49,13 +50,14 @@ def model_bytes(name):
     return trim(data, DROP[name]) if name in DROP else data
 
 
-models = 'window.__GLB={' + ','.join(
-    f'{name}:"' + base64.b64encode(model_bytes(name)).decode() + '"'
-    for name in ('players', 'stadium', 'players_rb')) + '};'
-models += 'window.__FIELD="data:image/webp;base64,' + base64.b64encode((root / 'assets/textures/field.webp').read_bytes()).decode() + '";'
+b64 = lambda f: base64.b64encode((root / 'assets' / f).read_bytes()).decode()
+models = 'window.__GLB={' + ','.join(f'{n}:"' + base64.b64encode(model_bytes(n)).decode() + '"' for n in ('players', 'ballpark', 'players_rb')) + '};'
+models += 'window.__BIN={seats:"' + b64('models/seats.bytes') + '"};'
+IMAGES = {'ballparkTex': 'ballpark', 'crowd': 'crowd', 'grass': 'grass', 'clay': 'clay', 'groundN': 'ground_n'}
+models += 'window.__IMG={' + ','.join(f'{k}:"data:image/webp;base64,' + b64(f'textures/{f}.webp') + '"' for k, f in IMAGES.items()) + '};'
 
 out = (tpl.replace('/*__CSS__*/', css).replace('/*__THREE__*/', three)
        .replace('/*__GLTF__*/', gltf.replace('</script', '<\\/script'))
-       .replace('/*__MODELS__*/', models).replace('/*__GAME__*/', game))
+       .replace('/*__MODELS__*/', models).replace('/*__PARK__*/', park).replace('/*__GAME__*/', game))
 (root / 'index.html').write_text(out, encoding='utf-8')
 print('wrote index.html', len(out) // 1024, 'KB')

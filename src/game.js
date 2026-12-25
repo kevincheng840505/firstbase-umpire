@@ -37,112 +37,12 @@ renderer.shadowMap.type = T.PCFSoftShadowMap;
 renderer.shadowMap.autoUpdate = false;          // once per frame, see render(): the replay insets reuse the main view's shadows
 
 const scene = new T.Scene();
-const SKY_FOG = 0xc9dbe6;
-scene.fog = new T.Fog(SKY_FOG, 110, 260);
-{
-  const c = document.createElement('canvas'); c.width = 4; c.height = 256;
-  const g = c.getContext('2d'); const gr = g.createLinearGradient(0, 0, 0, 256);
-  gr.addColorStop(0, '#5f97c9'); gr.addColorStop(0.6, '#a9c9e0'); gr.addColorStop(1, '#dce8ee');
-  g.fillStyle = gr; g.fillRect(0, 0, 4, 256);
-  const tx = new T.CanvasTexture(c); tx.colorSpace = T.SRGBColorSpace; scene.background = tx;
-}
-scene.add(new T.HemisphereLight(0xe4f0ff, 0x3d5a2c, 0.45));
-{ // image-based light: a sky dome with a sun, a bright horizon and a green-brown ground, prefiltered once
-  const env = new T.Scene();
-  const g = new T.SphereGeometry(50, 48, 24), col = [];
-  const top = new T.Color(0x4f86c4), hor = new T.Color(0xdfe8ee), grd = new T.Color(0x5a6b3c), c = new T.Color();
-  const pos = g.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const y = pos.getY(i) / 50;
-    if (y > 0) c.copy(hor).lerp(top, Math.pow(y, 0.6)); else c.copy(hor).lerp(grd, Math.min(1, -y * 4));
-    col.push(c.r, c.g, c.b);
-  }
-  g.setAttribute('color', new T.Float32BufferAttribute(col, 3));
-  env.add(new T.Mesh(g, new T.MeshBasicMaterial({ vertexColors: true, side: T.BackSide })));
-  const sunBall = new T.Mesh(new T.SphereGeometry(4, 16, 8), new T.MeshBasicMaterial({ color: new T.Color(0xfff2dc).multiplyScalar(18) }));
-  sunBall.position.set(20, 45, -25).normalize().multiplyScalar(40); env.add(sunBall);
-  const pm = new T.PMREMGenerator(renderer);
-  scene.environment = pm.fromScene(env, 0.02).texture;
-  scene.environmentIntensity = 0.55;
-  pm.dispose();
-}
-const sun = new T.DirectionalLight(0xfff0d8, 2.6);
-sun.position.copy(B1).add(V(20, 45, -25));
-sun.target.position.copy(B1);
-sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 140 });
-sun.shadow.bias = -0.0004;
-sun.shadow.normalBias = 0.02;
-scene.add(sun, sun.target);
+const MODELS = window.__MODELS;
+const park = window.__buildPark(T, renderer, scene, MODELS);
 
 const cam = new T.PerspectiveCamera(50, 1, 0.05, 600);
 const camA = new T.PerspectiveCamera(30, 4 / 3, 0.02, 300);
 const camB = new T.PerspectiveCamera(30, 4 / 3, 0.02, 300);
-
-/* ---------------- ground: the painted field, baked by tools/bake_field.py ---------------- */
-function fieldMesh() {
-  const X0 = -70, Z0 = -30, W = 140;                // the image covers this square, in metres
-  const tx = new T.Texture(window.__MODELS.field); tx.needsUpdate = true;
-  tx.colorSpace = T.SRGBColorSpace;
-  tx.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  const fm = new T.MeshStandardMaterial({ map: tx, roughness: 0.95 });
-  // close-up detail: a tiling grain (grass blades / clay grit) multiplied in at ~1.4 m per tile
-  const dc = document.createElement('canvas'); dc.width = dc.height = 512;
-  const dg = dc.getContext('2d'); dg.fillStyle = '#808080'; dg.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 26000; i++) {
-    const x = Math.random() * 512, y = Math.random() * 512, v = Math.floor(rand(70, 190));
-    dg.strokeStyle = `rgba(${v},${v},${v},0.55)`; dg.lineWidth = rand(0.6, 1.4);
-    const a = rand(-0.5, 0.5) + Math.PI / 2, l = rand(1.5, 5);
-    dg.beginPath(); dg.moveTo(x, y); dg.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); dg.stroke();
-  }
-  const det = new T.CanvasTexture(dc); det.wrapS = det.wrapT = T.RepeatWrapping; det.anisotropy = tx.anisotropy;
-  fm.onBeforeCompile = sh => {
-    sh.uniforms.detailMap = { value: det };
-    sh.fragmentShader = sh.fragmentShader.replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\nuniform sampler2D detailMap;')
-      .replace('#include <map_fragment>', '#include <map_fragment>\n  { float d = texture2D(detailMap, vMapUv * 100.0).r; float d2 = texture2D(detailMap, vMapUv * 23.0 + 0.37).r;\n    diffuseColor.rgb *= 0.55 + 0.9 * (0.6 * d + 0.4 * d2); }');
-  };
-  const m = new T.Mesh(new T.PlaneGeometry(W, W), fm);
-  m.rotation.x = -Math.PI / 2; m.position.set(X0 + W / 2, 0, Z0 + W / 2);
-  m.receiveShadow = true;
-  return m;
-}
-scene.add(fieldMesh());
-{ // outer grass (beyond texture)
-  const m = new T.Mesh(new T.CircleGeometry(160, 64), new T.MeshStandardMaterial({ color: 0x3e7a33, roughness: 1 }));
-  m.rotation.x = -Math.PI / 2; m.position.set(0, -0.02, 35); scene.add(m);
-}
-/* ---------------- Blender-modelled stadium ---------------- */
-const MODELS = window.__MODELS;
-{
-  const st = MODELS.stadium;
-  const crowdTex = (() => {
-    const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d');
-    g.fillStyle = '#2b313a'; g.fillRect(0, 0, 512, 256);
-    const pal = ['#e8e4da', '#c8483d', '#2f5ea8', '#f0c34a', '#3b8a55', '#dddddd', '#1d1f24', '#d88c5a', '#8aa3c8'];
-    for (let y = 2; y < 256; y += 9) {
-      g.fillStyle = '#3a414c'; g.fillRect(0, y + 6, 512, 2);
-      for (let x = 0; x < 512; x += 5) if (Math.random() < 0.78) { g.fillStyle = pick(pal); g.fillRect(x + rand(0, 1), y + rand(0, 1.5), 3.4, 5); }
-    }
-    const tx = new T.CanvasTexture(c); tx.colorSpace = T.SRGBColorSpace; tx.wrapS = T.RepeatWrapping; tx.anisotropy = 4;
-    return tx;
-  })();
-  st.traverse(o => {
-    if (!o.isMesh) return;
-    const m = o.material, n = m.name;
-    if (n === 'crowd') { m.map = crowdTex; m.emissiveMap = crowdTex; m.emissive.set(0xffffff); m.emissiveIntensity = 0.55; m.color.set(0xb0b0b0); m.side = T.DoubleSide; m.needsUpdate = true; }
-    if (n === 'net') { m.transparent = true; m.opacity = 0.22; m.depthWrite = false; m.side = T.DoubleSide; }
-    if (n === 'roof' || n === 'facade' || n === 'wall') m.side = T.DoubleSide;
-    const near = ['base', 'dirt', 'rubber', 'track', 'dugout', 'yellow', 'steel', 'bench'].includes(n);
-    o.receiveShadow = near; o.castShadow = false;   // only the players (and the ball) cast shadows
-  });
-  scene.add(st);
-}
-{ // crisp chalk near first base (geometry, for close-ups)
-  const lm = new T.MeshBasicMaterial({ color: 0xf2f0e8 });
-  const len = 40; const l = new T.Mesh(new T.BoxGeometry(0.08, 0.004, len), lm);
-  l.position.copy(B1).addScaledVector(RUN, len / 2 - 14); l.position.y = 0.003; l.rotation.y = heading(RUN); scene.add(l);
-}
 
 /* ---------------- players: props (cap, glove, bat, ball) and the pose rig's rest joints, from players.glb ----------------
  * The athletes you see are the Rocketbox models below; build.py leaves the old MakeHuman bodies out of the bundle. */
@@ -210,7 +110,7 @@ function makePlayer(o) {
  * The poses are written for a simple rig (pelvis/torso/head/shoulder/elbow/hip/knee). Each frame the rig's
  * world rotations are copied onto the Rocketbox skeleton, after first lining up the limbs' rest directions.
  * Helmet: "Baseball Helmet" by Microsoft (Sketchfab), CC BY 4.0. */
-const RBT = window.__MODELS.players_rb; RBT.updateMatrixWorld(true);
+const RBT = MODELS.players_rb; RBT.updateMatrixWorld(true);
 const RB_TEX = {}; RBT.traverse(o => { if (o.isMesh && o.material && o.material.name.startsWith('tex_')) RB_TEX[o.material.name.slice(4)] = o.material.map; });
 const RB_MAP = [ // rig bone, Rocketbox bone, limb child pair (for rest alignment)
   ['pelvis', 'Bip01_Pelvis'], ['torso', 'Bip01_Spine'], ['head', 'Bip01_Head'],
@@ -1184,6 +1084,7 @@ function markInset(id, first) {
 }
 let debugCam = null, debugT = null;
 function render() {
+  park.tick(performance.now() / 1000);
   if (debugCam) { cam.fov = debugCam[6]; cam.position.set(debugCam[0], debugCam[1], debugCam[2]); cam.lookAt(debugCam[3], debugCam[4], debugCam[5]); cam.updateProjectionMatrix(); }
   renderer.setScissorTest(false);
   renderer.setViewport(0, 0, W, H);
