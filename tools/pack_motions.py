@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""assets/models/motions.json for the browser game, from the motion-capture clips baked in the Unity project (Generated/Motions.asset).
+"""assets/models/motions.json for the browser game, from the motion-capture clips kept in assets/motion/Motions.asset (baked with Unity, whose text format it is in).
 
 Per clip: name, fps, key (seconds at release / contact / left foot down), frames, loop, hip (height over standing hip height) and rot: base64 of
 int16 quaternions (x, y, z, w) / 32767, 15 joints a frame in the order below, local to the pose rig, right-handed (x mirrored from Unity)."""
@@ -7,7 +7,7 @@ import base64, json, pathlib, re, struct
 
 root = pathlib.Path(__file__).resolve().parent.parent
 clips = []
-for part in re.split(r'\n  - name: ', (root / 'unity/Assets/Generated/Motions.asset').read_text())[1:]:
+for part in re.split(r'\n  - name: ', (root / 'assets/motion/Motions.asset').read_text())[1:]:
     field = lambda k: re.search(rf'\n    {k}: (.*)', part).group(1)
     q = [[float(v) for v in m] for m in re.findall(r'\{x: ([^,]+), y: ([^,]+), z: ([^,]+), w: ([^}]+)\}', part)]
     hip = [float(v) for v in re.findall(r'\n    - ([-\d.e]+)', part[part.index('\n    hip:'):])]

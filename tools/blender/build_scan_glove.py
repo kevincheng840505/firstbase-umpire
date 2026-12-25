@@ -16,9 +16,9 @@ What it does
     * finds the pocket (where a caught ball sits) and exports an empty 'pocket_scan' with it
 
 Output:
-    unity/Assets/Models/glove_scan.glb        mesh 'glove_scan' + empty 'pocket_scan'
-    unity/Assets/Textures/glove_scan.jpg      colour (logos removed), 2048
-    unity/Assets/Textures/glove_scan_n.png    normal map baked from the full scan, 2048
+    assets/glove/glove_scan.glb        mesh 'glove_scan' + empty 'pocket_scan'
+    assets/glove/glove_scan.jpg      colour (logos removed), 2048
+    assets/glove/glove_scan_n.png    normal map baked from the full scan, 2048
 """
 import os
 import sys
@@ -31,8 +31,8 @@ from mathutils.bvhtree import BVHTree
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 SRC = sys.argv[1]
-OUT_GLB = os.path.join(ROOT, 'unity', 'Assets', 'Models', 'glove_scan.glb')
-OUT_TEX = os.path.join(ROOT, 'unity', 'Assets', 'Textures')
+OUT_GLB = os.path.join(ROOT, 'assets', 'glove', 'glove_scan.glb')
+OUT_TEX = os.path.join(ROOT, 'assets', 'glove')
 TMP = '/tmp/glove_scan'
 os.makedirs(TMP, exist_ok=True)
 TEX = 2048

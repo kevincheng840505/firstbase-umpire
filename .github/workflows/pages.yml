@@ -1,5 +1,4 @@
-# 把網站發到 GitHub Pages：網頁版（index.html）是主要遊戲，放在網站根目錄；先前的 Unity 版留在 /play/（建置輸出來自 unity-build 分支）。
-# main 上不追蹤 play/Build（19 MB），部署時才把兩個分支組裝起來。
+# 把網站發到 GitHub Pages：index.html 就是整個遊戲。
 # Pages 的 Build and deployment 要設成 GitHub Actions，workflow 才會接手。
 name: Deploy to GitHub Pages
 
@@ -24,30 +23,24 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Checkout main
+      - name: Checkout
         uses: actions/checkout@v4
-      - name: Checkout the Unity Web build
-        uses: actions/checkout@v4
-        with:
-          ref: unity-build
-          path: unity-build
       - name: Assemble the site
         run: |
-          mkdir -p play/Build
-          cp unity-build/Build/* play/Build/
-          rm -rf unity-build
-          ls -lh play/Build/
-          # The browser version is the main game: index.html stays at the site root.
-          # /classic/ was its address while the Unity version was at the root: send old links on.
           grep -q "window.__startGame" index.html
-          mkdir -p classic
-          echo '<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=../"><a href="../">SAFE or OUT</a>' > classic/index.html
+          mkdir site
+          cp index.html .nojekyll site/
+          # addresses of earlier versions: send old links on to the game
+          for old in play classic; do
+            mkdir site/$old
+            echo '<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=../"><a href="../">SAFE or OUT</a>' > site/$old/index.html
+          done
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: .
+          path: site
       # deploy-pages looks the artifact up through the Actions API, which can
       # lag the upload by a few seconds and then fail with "0 artifacts found".
       # Poll until it is visible instead of racing it.
