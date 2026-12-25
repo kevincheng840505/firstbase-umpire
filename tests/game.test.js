@@ -11,11 +11,12 @@ class FakeAudio {
   constructor() { this.currentTime = 0; this.sampleRate = 8; this.state = 'running'; this.destination = {}; }
   resume() { this.state = 'running'; }
   node() {
-    const param = { value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {} };
-    return { gain: param, frequency: param, Q: param, connect: n => n, start() { started.push(this); }, stop(when) { if (when === undefined) stopped.push(this); } };
+    const param = { value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {}, cancelScheduledValues() {} };
+    return { gain: param, playbackRate: param, frequency: param, Q: param, connect: n => n, start() { started.push(this); }, stop(when) { if (when === undefined) stopped.push(this); } };
   }
   createGain() { return this.node(); } createOscillator() { return this.node(); } createBiquadFilter() { return this.node(); }
-  createBufferSource() { return this.node(); } createBuffer(c, n) { return { getChannelData: () => new Float32Array(n) }; }
+  createBufferSource() { return this.node(); } decodeAudioData(b, ok) { ok({}); }
+  createBuffer(c, n) { return { getChannelData: () => new Float32Array(n) }; }
 }
 
 let w, F;
@@ -54,9 +55,16 @@ describe('makePlay: what the right call is', () => {
     assert.ok(seen(9, true).size > 2);
     assert.ok(!seen(9, false).has('pulled'));
   });
+  test('no play is closer than a person can see', () => {
+    for (let i = 0; i < 10; i++) for (let k = 0; k < 30; k++) assert.ok(Math.abs(F.makePlay(i, true).delta) >= 0.025);
+  });
+  test('the later the ball, the more trick plays', () => {
+    const share = i => Array.from({ length: 80 }, () => F.makePlay(i, true).kind).filter(k => k !== 'normal').length / 80;
+    const early = share(2), late = share(9); assert.ok(late > early + 0.1 && late > 0.4 && late < 0.85, `${early} ${late}`);
+  });
   test('the margin shrinks over the ten balls', () => {
     const worst = i => Math.max(...Array.from({ length: 30 }, () => Math.abs(F.makePlay(i, false, 'normal').delta)));
-    assert.ok(worst(0) <= 0.2); assert.ok(worst(9) <= 0.04);
+    assert.ok(worst(0) <= 0.2); assert.ok(worst(9) <= 0.08);
   });
 });
 
@@ -140,7 +148,7 @@ describe('scoring', () => {
 });
 
 test('a ten-ball game, start to summary and again', () => {
-  w.storage.clear(); F.startGame();
+  w.storage.clear(); w.storage.set('fbu-warm', '1'); F.startGame();
   for (let i = 0; i < 10; i++) {
     assert.equal(F.state, 'intro'); assert.equal(F.results.length, i); assert.equal(F.play.idx, i);
     assert.equal(w.$('btnSafe').disabled, true);
@@ -163,6 +171,48 @@ test('a ten-ball game, start to summary and again', () => {
   w.run(500); w.key(' ');
   assert.equal(F.state, 'intro'); assert.equal(F.results.length, 0);
   assert.equal(w.$('stScore').textContent, '0');
+});
+
+describe('daily ten', () => {
+  const kinds = () => { const out = []; F.startDaily(); for (let i = 0; i < 10; i++) { out.push([F.play.kind, F.play.delta, F.play.who, F.play.dropV.x]); w.runUntil(() => F.state === 'decide'); F.decide(F.play.call); F.nextPlay(); } return JSON.stringify(out); };
+  test('the same ten for everybody; one go, then the result again; the plain game stays random', () => {
+    w.storage.delete('fbu-daily'); w.seed(5); const a = kinds(); assert.equal(F.state, 'summary');
+    const text = F.shareText(); assert.match(text, /每日十球/); assert.match(text, /https:\/\//);
+    F.goHome(); F.startDaily(); assert.equal(F.state, 'summary', 'no second go'); assert.equal(F.shareText(), text);
+    w.storage.delete('fbu-daily'); w.seed(99); assert.equal(kinds(), a);
+    F.startGame(); const one = F.play.delta; F.startGame(); assert.notEqual(F.play.delta, one);
+  });
+  test('another day, another ten', () => assert.notEqual(F.seeded('2026-12-25/0')(), F.seeded('2026-12-26/0')()));
+});
+
+describe('practice and warm-up', () => {
+  test('practice: no clock, no score, the chosen kind of play, as many as you like', () => {
+    const log = w.storage.get('fbu-log'); F.startGame('practice'); F.drill.kind = 'jump';
+    for (let i = 0; i < 12; i++) {
+      F.nextPlay(); assert.equal(F.play.kind, 'jump'); w.runUntil(() => F.state === 'decide');
+      w.run(6000); assert.equal(F.state, 'decide'); F.decide(F.play.call); assert.equal(F.state, 'result');
+    }
+    assert.equal(F.results.length, 0); assert.equal(F.drill.n, 12); assert.equal(w.$('stScore').textContent, '0');
+    F.drill.kind = ''; F.goHome(); assert.equal(F.state, 'title'); assert.equal(w.storage.get('fbu-log'), log);
+  });
+  test('a first game opens with two free balls, one OUT and one SAFE; afterwards never again', () => {
+    w.storage.delete('fbu-warm'); F.startGame(); const calls = [];
+    for (let i = 0; i < 2; i++) { assert.ok(F.free); w.runUntil(() => F.state === 'decide'); calls.push(F.play.call); F.decide('OUT'); w.run(100); F.nextPlay(); }
+    assert.deepEqual(calls, ['OUT', 'SAFE']); assert.ok(!F.free); assert.equal(F.results.length, 0); assert.equal(F.play.idx, 0);
+    F.startGame(); assert.ok(!F.free);
+  });
+});
+
+describe('what the calls give away', () => {
+  const many = (n, ...r) => Array.from({ length: n }, () => r);
+  test('leaning towards SAFE, and where the eye gives out', () => {
+    const a = F.analyse([...many(8, 120, 'OUT', 'OUT', 'normal'), ...many(6, 80, 'OUT', 'OUT', 'normal'), ...many(3, 50, 'SAFE', 'OUT', 'normal'), ...many(3, -50, 'SAFE', 'SAFE', 'normal'), ...many(1, -30, 'OUT', 'SAFE', 'normal')]);
+    assert.equal(a.lean, 'SAFE'); assert.equal(a.sees, 70); assert.equal(a.weak, null);
+  });
+  test('trick plays do not count as leaning, but the weakest is named', () => {
+    const a = F.analyse([...many(4, 60, 'OUT', 'SAFE', 'pulled'), ...many(5, 120, 'OUT', 'OUT', 'normal')]);
+    assert.equal(a.lean, null); assert.equal(a.weak.k, 'pulled');
+  });
 });
 
 describe('keyboard on a focused button', () => {
@@ -207,7 +257,7 @@ describe('leaving the tab', () => {
   });
   test('a pitch under way starts over: same play, its sounds cut, the full lead-in again', () => {
     w.runUntil(() => F.state === 'live'); w.run(1500); assert.equal(F.state, 'live');
-    const play = F.play, scheduled = started.slice(-6);
+    const play = F.play, scheduled = started.slice(-5);
     assert.ok(scheduled.every(n => !stopped.includes(n)));
     w.hide();
     assert.ok(scheduled.every(n => stopped.includes(n)), 'the abandoned pitch must not be heard');

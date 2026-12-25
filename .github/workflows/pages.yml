@@ -29,7 +29,7 @@ jobs:
         run: |
           grep -q "window.__startGame" index.html
           mkdir site
-          cp index.html .nojekyll site/
+          cp index.html .nojekyll assets/og.jpg site/
           # addresses of earlier versions: send old links on to the game
           for old in play classic; do
             mkdir site/$old

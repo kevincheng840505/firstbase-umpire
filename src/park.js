@@ -27,7 +27,7 @@ const people = [], lamps = [];
 }
 
 /* ---------------- light ---------------- */
-{ // reflections: a dark sky ringed by floodlights over a lit field, prefiltered once
+const relight = () => { // reflections: a dark sky ringed by floodlights over a lit field, prefiltered once
   const env = new T.Scene(), g = new T.SphereGeometry(50, 48, 32), col = [], pos = g.attributes.position;
   const c = new T.Color(), sky = new T.Color(0x0c1524), stands = new T.Color(0x4a4c52), field = new T.Color(0x4f6636);
   for (let i = 0; i < pos.count; i++) {
@@ -46,7 +46,8 @@ const people = [], lamps = [];
   scene.environment = pm.fromScene(env, 0.02).texture;
   scene.environmentIntensity = 0.62;
   pm.dispose();
-}
+};
+relight();
 const sun = new T.DirectionalLight(0xfff4e2, 2.5);          // the bank above the third-base stands: the one light that casts shadows
 const MID = V(-7, 0, 22);                                      // the shadow map covers the infield
 sun.position.copy(MID).add(V(34, 44, -26));
@@ -241,7 +242,7 @@ const crowdU = { map: { value: image(M.crowd) }, time: { value: 0 }, mood: { val
 scene.add(park);
 
 let mood = 0.04, target = 0.04, last = 0;
-return {
+return { relight,
   sun, moundHeight: MOUND_H,
   /** how worked up the spectators are, 0..1; they get there gradually */
   crowd(level) { target = level; },

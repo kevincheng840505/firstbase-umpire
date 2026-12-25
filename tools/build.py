@@ -44,6 +44,7 @@ webp = lambda f: '"data:image/webp;base64,' + b64(f) + '"'
 team = sorted((root / 'assets/textures/team').glob('*.webp'))
 models = 'window.__GLB={' + ','.join(f'{n}:"{b64(f"models/{n}.glb")}"' for n in ('ballpark', 'team')) + '};'
 models += 'window.__BIN={seats:"' + b64('models/seats.bytes') + '"};'
+models += 'window.__SND={hits:' + (root / 'assets/sounds/hits.json').read_text() + ',' + ','.join(f'{n}:"{b64(f"sounds/{n}.mp3")}"' for n in ('bed', 'cheer', 'boo')) + '};'
 models += 'window.__MOTIONS=' + (root / 'assets/models/motions.json').read_text() + ';'
 models += 'window.__IMG={' + ','.join([f'{k}:{webp(f"textures/{f}.webp")}' for k, f in {'ballparkTex': 'ballpark', 'crowd': 'crowd', 'grass': 'grass', 'clay': 'clay', 'groundN': 'ground_n'}.items()]
                                        + [f'"team/{f.stem}":{webp(f"textures/team/{f.name}")}' for f in team]) + '};'

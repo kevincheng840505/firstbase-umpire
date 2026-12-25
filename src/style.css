@@ -88,7 +88,42 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-
 .sm-stats label{display:block;font-size:13px;color:var(--dim)}
 .sm-stats b{font:700 26px/1.1 var(--num);font-variant-numeric:tabular-nums}
 
+.sm-mode{font-weight:700;font-size:15px;color:var(--amber)}
+.t-more{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.title-card .t-more .ghost-btn{margin:0;padding:8px 12px}
+.title-card .t-more.row{display:flex}.t-more.row .ghost-btn{flex:1}
+#summary{background:rgba(6,10,16,.8)}
+.free-play .bug-cell:not(.count),.free-play .pips{display:none}
+.t-more small{display:block;font-weight:400;font-size:13px;color:var(--dim)}
+.sm-read{margin:0 0 16px}
+.sm-read.hidden{display:none}
+.sm-read p{font-size:15px;line-height:1.6;color:#d3dce4;text-wrap:pretty}
+.sm-read>small{font-size:12px;color:var(--dim)}
+.bands{display:grid;grid-template-columns:repeat(4,1fr);gap:3px;margin:10px 0 6px}
+.bands div{position:relative;height:58px;background:var(--ink3);overflow:hidden;padding:7px 9px}
+.bands i{position:absolute;left:0;right:0;bottom:0;height:calc(var(--p)*100%);background:#2d5b86}
+.bands b,.bands label{position:relative;display:block;font-family:var(--num);font-variant-numeric:tabular-nums}
+.bands b{font-size:21px;line-height:1.1}.bands label{font-size:14px;color:#d3dce4}
+
+/* practice: what to compare, pinned to the glove and the bag */
+.mark{position:absolute;left:0;top:0;z-index:1;width:0;height:0;pointer-events:none;opacity:0;transition:opacity .2s}
+.mark.show{opacity:1}
+.mark span{position:absolute;left:0;white-space:nowrap;background:var(--glass);font-size:14px;font-weight:700;padding:5px 11px 5px 5px;display:flex;align-items:center;gap:8px}
+.mark b{font:900 17px/1 var(--num);background:var(--ink3);padding:5px 7px}
+.mark::before{content:"";position:absolute;left:0;width:2px;height:44px;background:var(--chalk)}
+.mark.a::before,.mark.a span{bottom:14px}.mark.a span{bottom:58px}
+.mark.b::before{top:10px}.mark.b span{top:54px}
+.mark.hit b{background:var(--amber);color:#17120a}.mark.hit::before{background:var(--amber)}
+
 /* call panel */
+.drill{position:relative;z-index:2;background:var(--ink);padding:10px var(--pad) 0;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:14px;color:var(--dim)}
+.drill.hidden,.chips.hidden{display:none}
+.drill>span{flex:1}
+.drill button{min-height:36px;padding:0 11px;background:var(--ink3);color:var(--chalk);font-size:14px;font-weight:700}
+.drill button:hover{background:#26364a}
+.chips{display:flex;gap:4px;width:100%}
+.chips button{flex:1;padding:0 2px}
+.chips button.on{background:var(--chalk);color:var(--ink)}
 .panel{position:relative;z-index:2;background:var(--ink);padding:12px var(--pad) max(12px,env(safe-area-inset-bottom));transition:opacity .3s}
 .prompt{display:flex;justify-content:space-between;align-items:baseline;font-size:16px;font-weight:700;margin-bottom:8px}
 #timerTxt{font:700 21px/1 var(--num);color:var(--amber);font-variant-numeric:tabular-nums}
@@ -136,6 +171,11 @@ kbd{font:700 13px/1 var(--num);background:var(--ink3);padding:2px 6px}
 /* wide screens: the picture fills the window and everything floats on it */
 @media (orientation:landscape){
   .stage{position:absolute;inset:0}
+  .drill{position:absolute;right:calc(max(12px,env(safe-area-inset-right)) + 100px);top:max(12px,env(safe-area-inset-top));height:44px;padding:0 5px 0 12px;background:var(--glass);flex-wrap:nowrap}
+  .drill>span,.drill button{white-space:nowrap}
+  .drill .chips{order:-1;width:auto}.drill .chips button{padding:0 10px}
+  .mark.b::before{top:-1px;left:12px;width:36px;height:2px}.mark.b span{top:-17px;left:48px}
+  #summary .title-card{max-width:min(960px,100%);display:grid;grid-template-columns:1fr 1fr;gap:40px;align-items:center}
   .panel{position:absolute;left:50%;bottom:max(18px,env(safe-area-inset-bottom));transform:translateX(-50%);width:min(620px,calc(100% - 24px));background:var(--glass);padding:12px 14px}
   .panel:has(.after:not(.hidden)) :is(.prompt,.timer){display:none}
   .countdown{left:max(28px,env(safe-area-inset-left));bottom:34px}
@@ -150,7 +190,9 @@ kbd{font:700 13px/1 var(--num);background:var(--ink3);padding:2px 6px}
   .bug-cell{height:54px;padding:0 15px}.bug-cell span{font-size:28px}.bug-cell label{font-size:12px}.bug-name{font-size:18px;padding-right:15px}
   .replay-tag{top:calc(max(12px,env(safe-area-inset-top)) + 78px);font-size:16px}
 }
+@media (orientation:landscape) and (max-width:960px){.drill .chips~*,.drill>span{font-size:13px}.drill:has(.chips:not(.hidden))>span{display:none}.drill .chips button{padding:0 7px}}
 @media (orientation:landscape) and (max-height:480px){
+  #summary .title-card{gap:24px}.sm-read p{font-size:14px;line-height:1.45}.bands{margin:6px 0 2px}.bands div{height:46px;padding:4px 8px}.sm-read{margin-bottom:8px}.title-card .t-more .ghost-btn{min-height:40px;padding:4px 8px}
   .panel{left:var(--pad);transform:none;width:min(480px,56%);padding:8px 10px;bottom:8px}.calls{height:62px}.call-btn{font-size:32px}.call-btn small{font-size:12px;margin-top:2px}
   .prompt{font-size:14px;margin-bottom:5px}.timer{margin-bottom:6px}.keys{display:none}.after{gap:4px}.after-btns>*{min-height:42px}
   .title-card h2{margin:8px 0 2px;font-size:19px}.t-sub{font-size:14px;margin-bottom:10px;line-height:1.5}.big-btn{padding:14px}.title-card{max-width:380px}
