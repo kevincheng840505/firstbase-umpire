@@ -37,138 +37,52 @@ renderer.shadowMap.type = T.PCFSoftShadowMap;
 renderer.shadowMap.autoUpdate = false;          // once per frame, see render(): the replay insets reuse the main view's shadows
 
 const scene = new T.Scene();
-const SKY_FOG = 0xc9dbe6;
-scene.fog = new T.Fog(SKY_FOG, 110, 260);
-{
-  const c = document.createElement('canvas'); c.width = 4; c.height = 256;
-  const g = c.getContext('2d'); const gr = g.createLinearGradient(0, 0, 0, 256);
-  gr.addColorStop(0, '#5f97c9'); gr.addColorStop(0.6, '#a9c9e0'); gr.addColorStop(1, '#dce8ee');
-  g.fillStyle = gr; g.fillRect(0, 0, 4, 256);
-  const tx = new T.CanvasTexture(c); tx.colorSpace = T.SRGBColorSpace; scene.background = tx;
-}
-scene.add(new T.HemisphereLight(0xe4f0ff, 0x3d5a2c, 0.45));
-{ // image-based light: a sky dome with a sun, a bright horizon and a green-brown ground, prefiltered once
-  const env = new T.Scene();
-  const g = new T.SphereGeometry(50, 48, 24), col = [];
-  const top = new T.Color(0x4f86c4), hor = new T.Color(0xdfe8ee), grd = new T.Color(0x5a6b3c), c = new T.Color();
-  const pos = g.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const y = pos.getY(i) / 50;
-    if (y > 0) c.copy(hor).lerp(top, Math.pow(y, 0.6)); else c.copy(hor).lerp(grd, Math.min(1, -y * 4));
-    col.push(c.r, c.g, c.b);
-  }
-  g.setAttribute('color', new T.Float32BufferAttribute(col, 3));
-  env.add(new T.Mesh(g, new T.MeshBasicMaterial({ vertexColors: true, side: T.BackSide })));
-  const sunBall = new T.Mesh(new T.SphereGeometry(4, 16, 8), new T.MeshBasicMaterial({ color: new T.Color(0xfff2dc).multiplyScalar(18) }));
-  sunBall.position.set(20, 45, -25).normalize().multiplyScalar(40); env.add(sunBall);
-  const pm = new T.PMREMGenerator(renderer);
-  scene.environment = pm.fromScene(env, 0.02).texture;
-  scene.environmentIntensity = 0.55;
-  pm.dispose();
-}
-const sun = new T.DirectionalLight(0xfff0d8, 2.6);
-sun.position.copy(B1).add(V(20, 45, -25));
-sun.target.position.copy(B1);
-sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 140 });
-sun.shadow.bias = -0.0004;
-sun.shadow.normalBias = 0.02;
-scene.add(sun, sun.target);
+const MODELS = window.__MODELS;
+const park = window.__buildPark(T, renderer, scene, MODELS);
 
 const cam = new T.PerspectiveCamera(50, 1, 0.05, 600);
 const camA = new T.PerspectiveCamera(30, 4 / 3, 0.02, 300);
 const camB = new T.PerspectiveCamera(30, 4 / 3, 0.02, 300);
 
-/* ---------------- ground: the painted field, baked by tools/bake_field.py ---------------- */
-function fieldMesh() {
-  const X0 = -70, Z0 = -30, W = 140;                // the image covers this square, in metres
-  const tx = new T.Texture(window.__MODELS.field); tx.needsUpdate = true;
-  tx.colorSpace = T.SRGBColorSpace;
-  tx.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  const fm = new T.MeshStandardMaterial({ map: tx, roughness: 0.95 });
-  // close-up detail: a tiling grain (grass blades / clay grit) multiplied in at ~1.4 m per tile
-  const dc = document.createElement('canvas'); dc.width = dc.height = 512;
-  const dg = dc.getContext('2d'); dg.fillStyle = '#808080'; dg.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 26000; i++) {
-    const x = Math.random() * 512, y = Math.random() * 512, v = Math.floor(rand(70, 190));
-    dg.strokeStyle = `rgba(${v},${v},${v},0.55)`; dg.lineWidth = rand(0.6, 1.4);
-    const a = rand(-0.5, 0.5) + Math.PI / 2, l = rand(1.5, 5);
-    dg.beginPath(); dg.moveTo(x, y); dg.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); dg.stroke();
-  }
-  const det = new T.CanvasTexture(dc); det.wrapS = det.wrapT = T.RepeatWrapping; det.anisotropy = tx.anisotropy;
-  fm.onBeforeCompile = sh => {
-    sh.uniforms.detailMap = { value: det };
-    sh.fragmentShader = sh.fragmentShader.replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\nuniform sampler2D detailMap;')
-      .replace('#include <map_fragment>', '#include <map_fragment>\n  { float d = texture2D(detailMap, vMapUv * 100.0).r; float d2 = texture2D(detailMap, vMapUv * 23.0 + 0.37).r;\n    diffuseColor.rgb *= 0.55 + 0.9 * (0.6 * d + 0.4 * d2); }');
-  };
-  const m = new T.Mesh(new T.PlaneGeometry(W, W), fm);
-  m.rotation.x = -Math.PI / 2; m.position.set(X0 + W / 2, 0, Z0 + W / 2);
-  m.receiveShadow = true;
-  return m;
-}
-scene.add(fieldMesh());
-{ // outer grass (beyond texture)
-  const m = new T.Mesh(new T.CircleGeometry(160, 64), new T.MeshStandardMaterial({ color: 0x3e7a33, roughness: 1 }));
-  m.rotation.x = -Math.PI / 2; m.position.set(0, -0.02, 35); scene.add(m);
-}
-/* ---------------- Blender-modelled stadium ---------------- */
-const MODELS = window.__MODELS;
-{
-  const st = MODELS.stadium;
-  const crowdTex = (() => {
-    const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d');
-    g.fillStyle = '#2b313a'; g.fillRect(0, 0, 512, 256);
-    const pal = ['#e8e4da', '#c8483d', '#2f5ea8', '#f0c34a', '#3b8a55', '#dddddd', '#1d1f24', '#d88c5a', '#8aa3c8'];
-    for (let y = 2; y < 256; y += 9) {
-      g.fillStyle = '#3a414c'; g.fillRect(0, y + 6, 512, 2);
-      for (let x = 0; x < 512; x += 5) if (Math.random() < 0.78) { g.fillStyle = pick(pal); g.fillRect(x + rand(0, 1), y + rand(0, 1.5), 3.4, 5); }
-    }
-    const tx = new T.CanvasTexture(c); tx.colorSpace = T.SRGBColorSpace; tx.wrapS = T.RepeatWrapping; tx.anisotropy = 4;
-    return tx;
-  })();
-  st.traverse(o => {
-    if (!o.isMesh) return;
-    const m = o.material, n = m.name;
-    if (n === 'crowd') { m.map = crowdTex; m.emissiveMap = crowdTex; m.emissive.set(0xffffff); m.emissiveIntensity = 0.55; m.color.set(0xb0b0b0); m.side = T.DoubleSide; m.needsUpdate = true; }
-    if (n === 'net') { m.transparent = true; m.opacity = 0.22; m.depthWrite = false; m.side = T.DoubleSide; }
-    if (n === 'roof' || n === 'facade' || n === 'wall') m.side = T.DoubleSide;
-    const near = ['base', 'dirt', 'rubber', 'track', 'dugout', 'yellow', 'steel', 'bench'].includes(n);
-    o.receiveShadow = near; o.castShadow = false;   // only the players (and the ball) cast shadows
-  });
-  scene.add(st);
-}
-{ // crisp chalk near first base (geometry, for close-ups)
-  const lm = new T.MeshBasicMaterial({ color: 0xf2f0e8 });
-  const len = 40; const l = new T.Mesh(new T.BoxGeometry(0.08, 0.004, len), lm);
-  l.position.copy(B1).addScaledVector(RUN, len / 2 - 14); l.position.y = 0.003; l.rotation.y = heading(RUN); scene.add(l);
-}
-
-/* ---------------- players: props (cap, glove, bat, ball) and the pose rig's rest joints, from players.glb ----------------
- * The athletes you see are the Rocketbox models below; build.py leaves the old MakeHuman bodies out of the bundle. */
+/* ---------------- players: everything comes from team.glb and team/*.webp (tools/build_team.py) ----------------
+ * The poses are written for a simple rig (pelvis/torso/head/shoulder/elbow/hip/knee), the motion-capture clips too. Each frame the
+ * rig's world rotations are copied onto the Rocketbox skeleton, after first lining up the limbs' rest directions.
+ * Bodies: Microsoft Rocketbox (MIT). Helmet: "Baseball Helmet" by Microsoft (Sketchfab), CC BY 4.0.
+ * Glove: "Baseball Glove" by Lead Black Tech (Sketchfab), CC BY 4.0. */
+const RBT = MODELS.team; RBT.updateMatrixWorld(true);
 const mat = (c, r = 0.8) => new T.MeshStandardMaterial({ color: c, roughness: r });
-const PART = {}, SKIN = [];
-MODELS.players.updateMatrixWorld(true);
-MODELS.players.traverse(o => { if (o.isSkinnedMesh) SKIN.push(o); else if (o.isMesh) PART[o.name] = o; });
-const REST = {};
-SKIN[0].skeleton.bones.forEach(b => { REST[b.name] = b.getWorldPosition(new T.Vector3()); });
-const POCKET = MODELS.players.getObjectByName('pocket').position.clone();
+const REST = {}; for (const [k, v] of Object.entries(RBT.userData.rest)) REST[k] = V(...v);
 const BONE_PARENT = { pelvis: null, torso: 'pelvis', head: 'torso',
   sh_L: 'torso', el_L: 'sh_L', hand_L: 'el_L', sh_R: 'torso', el_R: 'sh_R', hand_R: 'el_R',
   hip_L: 'pelvis', kn_L: 'hip_L', toe_L: 'kn_L', hip_R: 'pelvis', kn_R: 'hip_R', toe_R: 'kn_R' };
 const L1 = REST.hip_L.y - REST.kn_L.y, L2 = REST.kn_L.y, HIP_Y = REST.hip_L.y - REST.pelvis.y;
-const srcMap = n => { const m = SKIN.find(o => o.name === n) || PART[n]; return m && m.material.map; };
-const SHARED = {
-  shoe: new T.MeshStandardMaterial({ map: srcMap('athlete_shoe'), color: 0x3a3a3c, roughness: 0.45 }),
-  eyes: new T.MeshStandardMaterial({ map: srcMap('athlete_eyes'), roughness: 0.08 }),
-  brow: new T.MeshStandardMaterial({ map: srcMap('athlete_brow'), color: 0x2a1f18, roughness: 0.9, transparent: true, alphaTest: 0.05, depthWrite: false }),
-  lash: new T.MeshStandardMaterial({ map: srcMap('athlete_lash'), color: 0x111111, roughness: 0.9, transparent: true, alphaTest: 0.05, depthWrite: false }),
-  lace: mat(0x3a2412, 0.7), bat: new T.MeshStandardMaterial({ color: 0xd2ae74, roughness: 0.35 }),
-  glove: new T.MeshStandardMaterial({ color: 0x7b4a24, roughness: 0.45 }),
+const PROP = {}; for (const n of ['bat', 'ball', 'seam', 'glove', 'capA', 'capB', 'rb_helmet']) { PROP[n] = RBT.getObjectByName(n); if (n !== 'rb_helmet') PROP[n].removeFromParent(); }
+const TEX = {};
+const tex = (n, srgb = true) => {
+  if (!TEX[n]) { const t = TEX[n] = new T.Texture(MODELS.team_tex[n]); t.flipY = false; t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 4; if (srgb) t.colorSpace = T.SRGBColorSpace; t.needsUpdate = true; }
+  return TEX[n];
 };
+const CLOTH = (() => {                        // a fine knit, multiplied in close up; it fades out by itself with distance
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 64, 64);
+  g.strokeStyle = 'rgba(0,0,0,0.22)'; g.lineWidth = 2.5;
+  for (let y = -8; y < 72; y += 8) for (let x = 0; x < 64; x += 8) { g.beginPath(); g.moveTo(x, y); g.lineTo(x + 4, y + 5); g.lineTo(x + 8, y); g.stroke(); }
+  const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 4; return t;
+})();
+const kitMat = (map, normal, k = 0.8) => {
+  const m = new T.MeshStandardMaterial({ map: tex(map), normalMap: tex(normal, false), roughness: 0.86, side: T.DoubleSide }); m.normalScale.set(k, k);
+  m.onBeforeCompile = sh => {
+    sh.uniforms.knit = { value: CLOTH };
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D knit;')
+      // skin is smoother than cloth and glows a little warmer
+      .replace('#include <map_fragment>', '#include <map_fragment>\nfloat skin = smoothstep(0.12, 0.3, (diffuseColor.r - diffuseColor.b) / (diffuseColor.r + 0.02)) * step(diffuseColor.b, diffuseColor.g) * smoothstep(0.02, 0.06, diffuseColor.r);\ndiffuseColor.rgb *= mix(texture2D(knit, vMapUv * 58.0).rgb, vec3(1.06, 0.97, 0.93), skin);')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, 0.52, skin);');
+  };
+  return m;
+};
+const MATS = {};
+const matOf = (n, make) => MATS[n] || (MATS[n] = make());
+const headMat = v => matOf('head' + v, () => { const m = new T.MeshStandardMaterial({ map: tex('head' + v), normalMap: tex(`head${v}_n`, false), roughness: 0.55 }); m.normalScale.set(0.9, 0.9); return m; });
 function makePlayer(o) {
-  const capMat = new T.MeshPhysicalMaterial({ color: o.capColor ?? o.accent, roughness: 0.85, sheen: 0.5, sheenRoughness: 0.6, sheenColor: 0xffffff });
-  const helmetMat = new T.MeshPhysicalMaterial({ color: o.accent, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.08 });
   const root = new T.Group();
   const bone = {};
   for (const [name, parent] of Object.entries(BONE_PARENT)) {
@@ -177,41 +91,14 @@ function makePlayer(o) {
     (parent ? bone[parent] : root).add(b); bone[name] = b;
   }
   root.updateMatrixWorld(true);
-  const part = (parent, name, material) => {
-    const src = PART[name]; if (!src) return null;
-    const m = new T.Mesh(src.geometry, material || SHARED[src.material.name] || src.material);
-    m.position.copy(src.position); m.quaternion.copy(src.quaternion); m.scale.copy(src.scale);
-    m.castShadow = true; m.receiveShadow = true; parent.add(m); return m;
-  };
-  const head = bone.head, torso = bone.torso;
-  if (o.helmet) { part(head, 'helmet', helmetMat); part(head, 'earflap', helmetMat); part(head, 'helmetbrim', helmetMat); }
-  else if (o.cap) { part(head, 'cap', capMat); part(head, 'brim', capMat); part(head, 'button', capMat); }
-  let glove = null;
-  if (o.glove) {
-    part(bone.hand_L, 'glove'); part(bone.hand_L, 'gloveLace'); part(bone.hand_L, 'gloveWeb');
-    glove = new T.Object3D(); glove.position.copy(POCKET); bone.hand_L.add(glove); // ball pocket
-  }
-  let bat = null;
-  if (o.bat) {
-    bat = new T.Group(); torso.add(bat);
-    bat.position.set((REST.sh_R.x - REST.torso.x) * 0.55, REST.sh_R.y - REST.torso.y + 0.12, -0.12);
-    part(bat, 'bat');
-    bat.rotation.set(-0.5, 0, 0.5);
-  }
   scene.add(root);
-  const p = { root, pelvis: bone.pelvis, torso, head, glove, bat, bone,
+  const p = { root, pelvis: bone.pelvis, torso: bone.torso, head: bone.head, bone,
     sh: { L: bone.sh_L, R: bone.sh_R }, el: { L: bone.el_L, R: bone.el_R }, hand: { L: bone.hand_L, R: bone.hand_R },
     hip: { L: bone.hip_L, R: bone.hip_R }, kn: { L: bone.kn_L, R: bone.kn_R }, tip: { L: bone.toe_L, R: bone.toe_R } };
   dressRb(p, o);
   return p;
 }
 
-/* ---------------- Rocketbox (MIT) athletes, driven by the pose rig above ----------------
- * The poses are written for a simple rig (pelvis/torso/head/shoulder/elbow/hip/knee). Each frame the rig's
- * world rotations are copied onto the Rocketbox skeleton, after first lining up the limbs' rest directions.
- * Helmet: "Baseball Helmet" by Microsoft (Sketchfab), CC BY 4.0. */
-const RBT = window.__MODELS.players_rb; RBT.updateMatrixWorld(true);
-const RB_TEX = {}; RBT.traverse(o => { if (o.isMesh && o.material && o.material.name.startsWith('tex_')) RB_TEX[o.material.name.slice(4)] = o.material.map; });
 const RB_MAP = [ // rig bone, Rocketbox bone, limb child pair (for rest alignment)
   ['pelvis', 'Bip01_Pelvis'], ['torso', 'Bip01_Spine'], ['head', 'Bip01_Head'],
   ['sh_L', 'Bip01_L_UpperArm', 'el_L', 'Bip01_L_Forearm'], ['el_L', 'Bip01_L_Forearm', 'hand_L', 'Bip01_L_Hand'], ['hand_L', 'Bip01_L_Hand', 'el_L'],
@@ -235,7 +122,8 @@ for (const [ob, rbn, oc, rc] of RB_MAP) {
 for (const [ob, rbn, oc, rc] of RB_MAP) if (oc && !rc) RB_C[rbn] = RB_C[RB_MAP.find(m => m[0] === oc)[1]]; // hands/feet follow their limb
 // shoe contact points measured once on the template in its bind pose, stored in foot-bone space
 const RB_SHOE = (() => {
-  const lower = RBT.getObjectByName('rb_lower'), pos = lower.geometry.attributes.position, v = new T.Vector3(), out = {};
+  let lower; RBT.traverse(o => { if (o.isMesh && o.material.name === 'rb_lower') lower = o; });
+  const pos = lower.geometry.attributes.position, v = new T.Vector3(), out = {};
   const side = n => RB_MAP.find(m => m[0] === 'toe_' + n)[1].includes('_L_') ? 'L' : 'R';
   for (const n of ['L', 'R']) {
     const foot = rbBones[RB_MAP.find(m => m[0] === 'toe_' + n)[1]], toe = rbBones[foot.name.replace('Foot', 'Toe0')] || foot;
@@ -251,7 +139,6 @@ function cloneRb() {
   const c = RBT.clone(true), bones = {};
   c.traverse(n => { if (n.isBone) bones[n.name] = n; });
   c.traverse(n => { if (n.isSkinnedMesh) { const sk = n.skeleton; n.skeleton = new T.Skeleton(sk.bones.map(b => bones[b.name]), sk.boneInverses); n.bindMatrix.copy(n.bindMatrix); } });
-  c.traverse(n => { if (n.isMesh && n.material && n.material.name.startsWith('tex_')) n.visible = false; });
   return { scene: c, bones };
 }
 // scratch objects for the per-frame code below: nothing in there allocates
@@ -342,36 +229,57 @@ function footOnFloor(g) {                       // the leg's world matrices are 
 function dressRb(p, o) {
   const rb = cloneRb(); p.rb = rb; rb.steps = rbSteps(p, rb);
   rb.scene.scale.setScalar(RB_SCALE); p.root.add(rb.scene);
-  const kit = o.kit || 'home', v = o.variant || 'A';
+  const kit = o.kit || 'home', v = o.variant || 'A', B = rb.bones;
+  for (const n of [`rb_upper${v === 'A' ? 'B' : 'A'}`]) rb.scene.getObjectByName(n).removeFromParent();
+  const helmet = rb.scene.getObjectByName('rb_helmet');
+  if (!o.helmet) helmet.removeFromParent();
   rb.scene.traverse(n => {
-    if (/^rb_upper[AB]$/.test(n.name)) n.visible = n.name === 'rb_upper' + v;
     if (!n.isMesh) return;
     n.castShadow = true; n.receiveShadow = true; n.frustumCulled = false;
-    if (n.name === 'rb_helmet') { n.visible = !!o.helmet; n.material = n.material.clone(); n.material.color.set(o.accent ?? 0x1d2f63).multiplyScalar(0.55); }
-    const mn = n.material && n.material.name;
-    if (kit !== 'home' && (mn === 'rb_upper' + v || mn === 'rb_lower')) {
-      const key = (mn === 'rb_lower' ? 'lower' : 'upper' + v) + '_' + kit;
-      if (RB_TEX[key]) { n.material = n.material.clone(); n.material.map = RB_TEX[key]; }
-    }
+    const mn = n.material.name;
+    if (mn === 'rb_lower') n.material = matOf('lower_' + kit, () => kitMat('lower_' + kit, 'lower_n', 1.1));
+    else if (mn === 'band') n.material = matOf('band_' + kit, () => new T.MeshStandardMaterial({ map: tex('lower_' + kit), roughness: 0.86, side: T.DoubleSide }));
+    else if (mn.startsWith('rb_upper')) n.material = matOf(`upper${v}_${kit}`, () => kitMat(`upper${v}_${kit}`, `upper${v}_n`, 1.0));
+    else if (mn.startsWith('rb_head')) n.material = headMat(v);
+    else n.material = matOf('helmet', () => new T.MeshPhysicalMaterial({ color: 0x101c42, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.06 }));
   });
-  // rest pose: both skeletons standing still, then move the props onto the Rocketbox bones
-  reset(p); p.root.updateMatrixWorld(true); syncRb(p);
-  const H = rb.bones.Bip01_Head, HL = rb.bones.Bip01_L_Hand, HR = rb.bones.Bip01_R_Hand, SP = rb.bones.Bip01_Spine2;
-  // cap: fit the old cap to the Rocketbox head, using the fitted helmet as the size/position reference
-  const helm = rb.scene.getObjectByName('rb_helmet');
-  const capParts = p.head.children.filter(c => c.isMesh);
-  if (o.helmet) capParts.forEach(c => { c.visible = false; });
-  else if (capParts.length) {
-    rb.scene.updateMatrixWorld(true); p.root.updateMatrixWorld(true);
-    const hb = new T.Box3().setFromObject(helm, true), cb = new T.Box3().setFromObject(capParts[0], true);
-    const g = new T.Group(); g.position.set((cb.min.x + cb.max.x) / 2, cb.max.y, (cb.min.z + cb.max.z) / 2); p.root.add(g); g.updateMatrixWorld(true);
-    capParts.forEach(c => g.attach(c));
-    g.scale.setScalar((hb.max.x - hb.min.x) * 0.84 / (cb.max.x - cb.min.x));
-    g.position.set((hb.min.x + hb.max.x) / 2, hb.max.y - 0.005, (hb.min.z + hb.max.z) / 2 - 0.01);
-    g.updateMatrixWorld(true); H.attach(g);
+  const add = (parent, src, m) => { const c = src.clone(); c.traverse(n => { if (n.isMesh) { n.material = m; n.castShadow = n.receiveShadow = true; } }); parent.add(c); return c; };
+  const H = B.Bip01_Head, HL = B[RB_MAP[5][1]], HR = B[RB_MAP[8][1]];
+  rb.scene.updateMatrixWorld(true);
+  // cap: modelled round this very head in the bind pose, which is the pose the clone is in now
+  if (o.cap) {
+    const c = add(rb.scene, PROP['cap' + v], matOf('cap' + o.cap, () => new T.MeshStandardMaterial({ color: o.cap, map: tex('cap'), roughness: 0.88, side: T.DoubleSide })));
+    c.updateMatrixWorld(true); H.attach(c);
   }
-  for (const c of [...p.bone.hand_L.children]) if (!c.isBone) HL.attach(c);
-  if (p.bat) SP.attach(p.bat);
+  // fingers: a loose fist, a tight one round the bat. Turned about the axis that closes them toward the palm, joint by joint
+  const side = HL.name.includes('_L_') ? 'L' : 'R';
+  const curl = (hand, s, bend, thumb) => {
+    const at = k => B[`Bip01_${s}_Finger${k}`], fd = wp(at(2)).sub(wp(hand)).normalize(), across = wp(at(1)).sub(wp(at(4))).normalize();
+    const palm = new T.Vector3().crossVectors(fd, across); if (palm.dot(wp(at(0)).sub(wp(hand))) < 0) palm.negate();
+    const axis = new T.Vector3().crossVectors(fd, palm).normalize();
+    for (const [n, b] of Object.entries(B)) {
+      if (!n.startsWith(`Bip01_${s}_Finger`)) continue;
+      const q = new T.Quaternion().setFromAxisAngle(axis, (n.includes('Finger0') ? thumb : bend) * Math.PI / 180).multiply(wq(b));
+      b.quaternion.copy(wq(b.parent).invert().multiply(q)); b.updateMatrixWorld(true);
+    }
+  };
+  curl(HL, side, o.bat ? 72 : o.glove ? 12 : 30, o.bat ? 28 : 12); curl(HR, side === 'L' ? 'R' : 'L', o.bat ? 72 : 30, o.bat ? 28 : 12);
+  // glove: fingers along wrist -> middle knuckle, thumb side along little -> index knuckle. The scan is a closed shell, so the hand shrinks to fit inside
+  const knuckle = k => wp(B[`Bip01_${side}_Finger${k}`]), hp = wp(HL);
+  const fd = knuckle(2).sub(hp).normalize(), td = knuckle(1).sub(knuckle(4)); td.addScaledVector(fd, -td.dot(fd)).normalize();
+  const gy = fd.clone().negate(), gx = new T.Vector3().crossVectors(gy, td), gq = new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(gx, gy, td));
+  const gp = hp.clone().add(V(0.02, 0.02, 0).applyQuaternion(gq));
+  if (o.glove) HL.scale.setScalar(0.4);
+  HL.updateMatrixWorld(true);
+  const pocket = new T.Object3D(); pocket.position.copy(V(...RBT.userData.pocket)).applyQuaternion(gq).add(gp); scene.add(pocket); pocket.updateMatrixWorld(true); HL.attach(pocket); p.glove = pocket;
+  if (o.glove) {
+    const g = add(scene, PROP.glove, matOf('glove', () => new T.MeshStandardMaterial({ map: tex('glove'), normalMap: tex('glove_n', false), roughness: 0.62 })));
+    g.position.copy(gp); g.quaternion.copy(gq); g.updateMatrixWorld(true); HL.attach(g);
+  }
+  // both skeletons standing still, then the props go onto the Rocketbox bones
+  reset(p); p.root.updateMatrixWorld(true); syncRb(p);
+  p.bat = null;
+  if (o.bat) { p.bat = new T.Group(); add(p.bat, PROP.bat, matOf('bat', () => new T.MeshPhysicalMaterial({ color: 0xc99a5c, roughness: 0.4, clearcoat: 0.6, clearcoatRoughness: 0.25 }))); p.root.add(p.bat); }
   // ball / foot anchors used by the play logic now sit on the visible body
   const anchor = (bone, from) => { const a = new T.Object3D(); a.position.copy(bone.worldToLocal(wp(from))); bone.add(a); return a; };
   p.hand = { L: HL, R: anchor(HR, p.bone.hand_R) };
@@ -392,12 +300,32 @@ function reset(p) {
     p.hip[k].rotation.set(0, 0, 0); p.kn[k].rotation.set(0, 0, 0);
   }
   p.torso.rotation.set(0, 0, 0); p.head.rotation.set(0, 0, 0); p.pelvis.rotation.set(0, 0, 0);
+  for (const n of ['hand_L', 'hand_R', 'toe_L', 'toe_R']) p.bone[n].quaternion.identity();
 }
 function ground(p) {
   const d = k => -HIP_Y + L1 * Math.cos(p.hip[k].rotation.x) + L2 * Math.cos(p.hip[k].rotation.x + p.kn[k].rotation.x);
   p.pelvis.position.y = Math.max(d('L'), d('R'));   // every pose is followed by place(), which syncs the skeleton
 }
-function place(p, pos, h) { p.root.position.set(pos.x, 0, pos.z); p.root.rotation.y = h; syncRb(p); }
+const moundY = pos => park.moundHeight * ease((2.6 - Math.hypot(pos.x - MOUND.x, pos.z - MOUND.z)) / 1.8);
+function place(p, pos, h) { p.root.position.set(pos.x, moundY(pos), pos.z); p.root.rotation.set(0, h, 0); syncRb(p); }
+
+/* motion capture (assets/models/motions.json): clips baked onto the pose rig, one local rotation per joint and frame */
+const CLIP = {};
+for (const c of MODELS.motions.clips) {
+  const b = atob(c.rot), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+  CLIP[c.name] = { ...c, rot: Float32Array.from(new Int16Array(u.buffer), v => v / 32767), length: (c.frames - 1) / c.fps };
+}
+const _m0 = new T.Quaternion(), _m1 = new T.Quaternion();
+/** blend a clip over the pose set last; time in seconds */
+function motion(p, name, time, w = 1) {
+  if (w <= 0) return;
+  const c = CLIP[name], n = c.frames - 1, x = c.loop ? ((time * c.fps) % n + n) % n : clamp(time * c.fps, 0, n), a = Math.min(Math.floor(x), n - 1), k = x - a;
+  MODELS.motions.joints.forEach((j, i) => {
+    const b = p.bone[j];
+    b.quaternion.slerp(_m0.fromArray(c.rot, (a * 15 + i) * 4).slerp(_m1.fromArray(c.rot, ((a + 1) * 15 + i) * 4), k), w);
+  });
+  p.pelvis.position.y = lerp(p.pelvis.position.y, lerp(c.hip[a], c.hip[a + 1], k) * (L1 + L2) - HIP_Y, w);
+}
 
 /* poses */
 function poseReady(p, depth = 1) {
@@ -422,20 +350,8 @@ function poseField(p) {
   p.sh.L.rotation.x = -0.9; p.el.L.rotation.x = -0.2; p.sh.R.rotation.x = -0.8; p.el.R.rotation.x = -0.4;
   ground(p);
 }
-function poseRun(p, phi, amt = 1) {
-  reset(p);
-  const s = Math.sin(phi), c = Math.cos(phi);
-  // sprint mechanics: the thigh drives well forward but only a little behind the hip, the recovering knee
-  // folds tight, the trailing heel kicks up, the arms pump from the shoulder with the elbows near 90 degrees
-  p.hip.R.rotation.x = -(0.5 * s + 0.3) * amt; p.hip.L.rotation.x = (0.5 * s - 0.3) * amt;
-  p.kn.R.rotation.x = (0.3 + 1.25 * Math.max(0, c) + 0.7 * Math.max(0, -s)) * amt;
-  p.kn.L.rotation.x = (0.3 + 1.25 * Math.max(0, -c) + 0.7 * Math.max(0, s)) * amt;
-  p.sh.R.rotation.x = (0.75 * s + 0.1) * amt; p.sh.L.rotation.x = (-0.75 * s + 0.1) * amt;
-  p.sh.R.rotation.z = 0.08 * amt; p.sh.L.rotation.z = -0.08 * amt;
-  p.el.R.rotation.x = -(1.45 - 0.25 * s) * amt; p.el.L.rotation.x = -(1.45 + 0.25 * s) * amt;
-  p.torso.rotation.x = 0.22 * amt; p.torso.rotation.y = -0.12 * s * amt; p.head.rotation.x = -0.15 * amt;
-  ground(p);
-}
+// phi: stride phase, 2 pi a full cycle, a multiple of 2 pi when the left foot lands
+function poseRun(p, phi, amt = 1) { poseStand(p); motion(p, 'run', CLIP.run.key + phi / (2 * Math.PI) * CLIP.run.length, amt); }
 function poseStand(p) { reset(p); p.sh.L.rotation.x = p.sh.R.rotation.x = -0.1; ground(p); }
 // overhand throw, u in [0,1], release at u=0.8
 function poseThrow(p, u) {
@@ -492,28 +408,29 @@ function poseTag(p, u) {
   p.sh.R.rotation.x = -(1.1 - 0.25 * u); p.el.R.rotation.x = -0.9;
   ground(p);
 }
-function poseSwing(p, u) { // batter: u<0 load, 0 contact, >0 follow through
-  reset(p);
-  for (const k of ['L', 'R']) { p.hip[k].rotation.x = -0.2; p.kn[k].rotation.x = 0.4; }
-  p.torso.rotation.x = 0.25;
-  p.torso.rotation.y = u < 0 ? 0.5 : lerp(0.5, -1.6, ease(u / 0.25));
-  p.sh.L.rotation.x = p.sh.R.rotation.x = -1.0; p.el.L.rotation.x = p.el.R.rotation.x = -1.2;
-  p.sh.L.rotation.z = -0.4; p.sh.R.rotation.z = 0.4;
-  ground(p);
-  if (p.bat) p.bat.rotation.set(u < 0 ? -0.5 : lerp(-0.5, -1.7, ease(u / 0.2)), 0, u < 0 ? 0.5 : lerp(0.5, -0.3, ease(u / 0.2)));
+// batter: his stance, then the swing; u = seconds after contact. The bat lies in both hands, the thumbs (a hand joint's +z) up the handle
+function poseSwing(p, u) { poseStand(p); motion(p, 'batIdle', u); motion(p, 'hit', CLIP.hit.key + u, ease((u + CLIP.hit.key) / 0.3)); }
+const _bd = new T.Vector3(), _bu = new T.Vector3(), _bx = new T.Vector3(), UP = V(0, 1, 0);
+function gripBat(p) {
+  const l = p.bone.hand_L, r = p.bone.hand_R;
+  _bd.set(0, 0, 1).applyQuaternion(quatOf(l, _q)); _bu.set(0, 1, 0).applyQuaternion(_q);
+  _bd.add(_bx.set(0, 0, 1).applyQuaternion(quatOf(r, _q))).normalize(); _bu.add(_bx.set(0, 1, 0).applyQuaternion(_q));
+  const at = posOf(p.rb.bones[RB_MAP[5][1]], _v).add(posOf(p.rb.bones[RB_MAP[8][1]], _w)).multiplyScalar(0.5).addScaledVector(_bd, -0.1).addScaledVector(_bu, -0.04);
+  _q.setFromUnitVectors(UP, _bd);
+  p.bat.position.copy(p.root.worldToLocal(at)); p.bat.quaternion.copy(quatOf(p.root, _q2).invert().multiply(_q));
 }
 const wpos = o => { o.updateWorldMatrix(true, false); return new T.Vector3().setFromMatrixPosition(o.matrixWorld); };
 
-const HOMETEAM = { accent: 0xa8232a, cap: true, glove: true };
+const HOMETEAM = { cap: 0xb0262e, glove: true };
 const fig = {
   F1B: makePlayer({ ...HOMETEAM, variant: 'A' }),
   SS: makePlayer({ ...HOMETEAM, variant: 'B' }),
   '3B': makePlayer({ ...HOMETEAM, variant: 'A' }),
   '2B': makePlayer({ ...HOMETEAM, variant: 'B' }),
   P: makePlayer({ ...HOMETEAM, variant: 'B' }),
-  C: makePlayer({ ...HOMETEAM, variant: 'A', capColor: 0x1b1d22 }),
-  U: makePlayer({ kit: 'ump', variant: 'A', accent: 0x1b2434, capColor: 0x111317, cap: true }),
-  R: makePlayer({ kit: 'away', variant: 'B', accent: 0x1d2f63, helmet: true, bat: true }),
+  C: makePlayer({ ...HOMETEAM, variant: 'A', cap: 0x2a2d35 }),
+  U: makePlayer({ kit: 'ump', variant: 'A', cap: 0x23262d }),
+  R: makePlayer({ kit: 'away', variant: 'B', helmet: true, bat: true }),
   LF: makePlayer({ ...HOMETEAM, variant: 'B' }), CF: makePlayer({ ...HOMETEAM, variant: 'A' }), RF: makePlayer({ ...HOMETEAM, variant: 'B' }),
 };
 const SPOT = { SS: V(9, 0, 32), '3B': V(18, 0, 24.5), '2B': V(-10.5, 0, 35), P: V(0, 0, 18.4) };
@@ -521,7 +438,7 @@ const SPOT = { SS: V(9, 0, 32), '3B': V(18, 0, 24.5), '2B': V(-10.5, 0, 35), P: 
 /* ball, trail, dust */
 const ballMat = new T.MeshStandardMaterial({ color: 0xffffff, emissive: 0x666666, roughness: 0.4 });
 const ball = new T.Group(); scene.add(ball);
-for (const n of ['ball', 'seam']) { const m = new T.Mesh(PART[n].geometry, n === 'ball' ? ballMat : mat(0xc4232b, 0.6)); m.castShadow = true; ball.add(m); }
+for (const n of ['ball', 'seam']) { const m = new T.Mesh(PROP[n].geometry, n === 'ball' ? ballMat : mat(0xc4232b, 0.6)); m.castShadow = true; ball.add(m); }
 const ghosts = [];
 for (let i = 0; i < 7; i++) {
   const g = new T.Mesh(new T.SphereGeometry(0.04, 8, 6), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35 * (1 - i / 7), depthWrite: false }));
@@ -550,7 +467,7 @@ const THROWERS = {
 
 // runner's stride phase when his left foot lands on the bag: the foot is under him and flat, not a heel strike in the air
 const PHI_C = 2 * Math.PI;
-const JUMP = 0.3, TAG_DT = 0.24;            // jump: catch at the top, foot back on the bag JUMP later; tag: swipe time
+const TAG_MIN = 0.04, JUMP = 0.3, TAG_DT = 0.24;            // jump: catch at the top, foot back on the bag JUMP later; tag: swipe time
 const rot = (v, a) => V(v.x * Math.cos(a) + v.z * Math.sin(a), 0, -v.x * Math.sin(a) + v.z * Math.cos(a));
 function makePlay(i, pulledLeft, force) {
   const diff = i / 9;
@@ -566,6 +483,7 @@ function makePlay(i, pulledLeft, force) {
   if (force) kind = force;                     // debug hook
   const pulled = kind === 'pulled';
   if (pulled) { sign = 1; mag = rand(0.05, 0.13); }
+  if (kind === 'tag') mag = Math.max(mag, TAG_MIN);   // a tag and a foot landing together cannot be seen: keep them apart
   // the pitcher fielding a bunt in front of the umpire is the easy read, so it comes up less often
   const who = pick(['SS', 'SS', 'SS', '3B', '3B', '2B', '2B', 'P']);
   const th = THROWERS[who];
@@ -586,7 +504,7 @@ function makePlay(i, pulledLeft, force) {
   p.f1Start = B1.clone().addScaledVector(u2, 4).addScaledVector(uH, -1.5);
   // runner: where must the root be so that the left toe lands on CONTACT at tR?
   // he touches the bag with his left foot, so his body stays on the foul side, away from the first baseman
-  const R = fig.R; poseRun(R, PHI_C); place(R, V(0, 0, 0), heading(RUN));
+  const R = fig.R; poseRun(R, PHI_C); place(R, V(0, 0, 0), heading(RUN)); lean(R, p, 1);
   const toe = wpos(R.tip.L);
   p.rootTR = CONTACT.clone().sub(flat(toe));
   const P0 = V(-0.95, 0, 0.15);
@@ -598,10 +516,7 @@ function makePlay(i, pulledLeft, force) {
     // the throw pulls him up the line; he catches it off the bag and sweeps the glove onto the runner's hip
     const sTag = p.delta > 0 ? p.D - p.v * p.delta : p.D + Math.min(-p.delta, p.rStop) * (p.v - 2.75 * Math.min(-p.delta, p.rStop));
     p.contact = p.S.clone().addScaledVector(RUN, sTag).addScaledVector(u2, 0.22);
-    p.hTag = heading(FOUL.clone().addScaledVector(uH, 0.3));
-    poseTag(F, 1); place(F, V(0, 0, 0), p.hTag);
-    p.tagRoot = p.contact.clone().sub(flat(wpos(F.glove)));
-    p.hCatch = heading(flat(th.field.clone().sub(p.tagRoot)));
+    tagSpot(p, F);
     p.f1Ready = p.tagRoot.clone(); p.hReady = p.hCatch;
   } else {
     poseStretch(F, 0, p.low); place(F, V(0, 0, 0), p.hT);
@@ -638,6 +553,26 @@ function makePlay(i, pulledLeft, force) {
   umpireSpots(p);
   p.ready = true;
   return p;
+}
+// he comes off the bag to tag: both feet stay well clear of it, and he stands on the fair side of the runner
+function tagSpot(p, F) {
+  const h0 = heading(FOUL.clone().addScaledVector(uH, 0.3)), fairSide = r => r.clone().sub(p.contact).dot(u2);
+  const offBag = root => Math.min(...['L', 'R'].map(k => {
+    const d = flat(wpos(F.tip[k])).add(root).sub(BAG); return Math.hypot(Math.max(0, Math.abs(d.dot(uH)) - 0.19), Math.max(0, Math.abs(d.dot(u2)) - 0.19));
+  }));
+  const tagFrom = h => { poseTag(F, 1); place(F, V(0, 0, 0), h); return p.contact.clone().sub(flat(wpos(F.glove))); };
+  let best = null;
+  for (let a = 0; a <= 180; a += 5) for (const s of a ? [-1, 1] : [1]) {
+    const h = h0 + s * a * Math.PI / 180, root = tagFrom(h), clear = offBag(root);
+    if (fairSide(root) < 0.1) continue;
+    if (!best || clear > best.clear) best = { clear, h, root };
+    if (a > 150 || fairSide(root) < 0.15 || clear <= 0.25) continue;
+    const hc = heading(flat(p.th.field.clone().sub(root)));
+    poseStretch(F, 0.6, false); place(F, V(0, 0, 0), hc);
+    if (offBag(root) > 0.25) { Object.assign(p, { hTag: h, tagRoot: root, hCatch: hc }); return; }
+  }
+  const root = best ? best.root : tagFrom(h0);
+  Object.assign(p, { hTag: best ? best.h : h0, tagRoot: root, hCatch: heading(flat(p.th.field.clone().sub(root))) });
 }
 // first-base umpire: starts in foul ground behind the bag, then on the ground ball runs into the infield to
 // set up for the throw. Easy plays: angled so the throw comes toward him. Hard plays: square to the throw,
@@ -678,6 +613,12 @@ function umpireSpots(p) {
   p.uFov = lerp(70, 42, p.view);
 }
 
+// crossing the bag the runner leans into foul territory, clear of the first baseman
+const LEAN_AXIS = new T.Vector3().crossVectors(V(0, 1, 0), FOUL);
+function lean(R, p, k) {
+  if (k <= 0) return;
+  R.root.quaternion.premultiply(_q.setFromAxisAngle(LEAN_AXIS, (p.kind === 'jump' ? 11 : 4) * k * Math.PI / 180)); syncRb(R);
+}
 function runnerDist(p, t) {
   const tau = t - p.tS;
   if (tau <= 0) return 0;
@@ -706,8 +647,7 @@ function update(t) {
   for (const k of ['SS', '3B', '2B', 'P']) {
     const f = fig[k];
     if (k === 'P' && t < p.tHit + 0.1) {
-      const u = (t - (p.tPitch - 0.48)) / 0.6;
-      if (u < 0) { poseStand(f); } else poseThrow(f, clamp(u, 0, 1));
+      poseStand(f); motion(f, 'pitch', CLIP.pitch.key + t - p.tPitch);
       place(f, SPOT.P, Math.PI);
       if (k !== p.who) continue;
       continue;
@@ -729,6 +669,7 @@ function update(t) {
       place(f, b, lerp(hh, hh + angDiff(hh, toBag), u));
     } else {
       poseThrow(f, clamp((t - (p.tRel - 0.48)) / 0.6, 0, 1));
+      motion(f, 'throw', CLIP.throw.key + (t - p.tRel) * 1.15, ease((t - (p.tRel - 0.48)) / 0.2));
       place(f, b, toBag);
     }
   }
@@ -781,17 +722,17 @@ function update(t) {
     const R = fig.R;
     if (t < p.tS) {
       poseSwing(R, t - p.tHit);
-      if (R.bat) R.bat.visible = true;
-      place(R, p.S, Math.PI / 2);
+      R.bat.visible = true;
+      place(R, p.S, 0); gripBat(R);
     } else {
-      if (R.bat) R.bat.visible = false;
+      R.bat.visible = false;
       const s = runnerDist(p, t);
       const phi = PHI_C + (s - p.D) / 2.1 * Math.PI;
       const amt = t > p.tR + p.rStop ? 0.15 : t > p.tR ? lerp(1, 0.35, (t - p.tR) / p.rStop) : clamp((t - p.tS) / 0.3 + 0.4, 0, 1);
       poseRun(R, phi, amt);
-      const h0 = Math.PI / 2, h1 = heading(RUN);
-      place(R, p.S.clone().addScaledVector(RUN, s), lerp(h0, h1, ease((t - p.tS) / 0.25)));
-      if (t > p.tR + 0.4) R.head.rotation.y = -0.6 * ease((t - p.tR - 0.4) / 0.4); // looks at the umpire
+      if (t > p.tR + 0.4) R.head.quaternion.multiply(_q.setFromAxisAngle(UP, -0.6 * ease((t - p.tR - 0.4) / 0.4))); // looks at the umpire
+      place(R, p.S.clone().addScaledVector(RUN, s), heading(RUN) * ease((t - p.tS) / 0.25));
+      lean(R, p, ease((t - p.tR + 0.35) / 0.3) * (1 - ease((t - p.tR - 0.15) / 0.5)));
     }
   }
   if (!p.ready) return;
@@ -799,14 +740,9 @@ function update(t) {
   let bp = null, flying = false;
   const P = fig.P, TH = fig[p.who], F = fig.F1B;
   if (t < p.tPitch) bp = wpos(P.hand.R);
-  else if (t < p.tHit) bp = p.pitchPt.clone().lerp(V(-0.1, 0.85, 0.35), (t - p.tPitch) / (p.tHit - p.tPitch));
-  else if (t < p.tField) {
-    const u = (t - p.tHit) / (p.tField - p.tHit);
-    const a = V(-0.2, 0.3, 0.6);
-    bp = a.clone().lerp(p.fieldPt, u);
-    const bunt = p.who === 'P';
-    bp.y = lerp(a.y, p.fieldPt.y, u) + Math.abs(Math.sin(u * Math.PI * (bunt ? 2 : 3.5))) * (bunt ? 0.25 : 1.2) * (1 - u);
-  } else if (t < p.tRel - 0.35) bp = wpos(TH.glove);
+  else if (t < p.tHit) { bp = p.pitchPt.clone().lerp(HIT_PT, (t - p.tPitch) / (p.tHit - p.tPitch)); bp.y += G / 2 * (t - p.tPitch) * (p.tHit - t); }
+  else if (t < p.tField) bp = grounder(p, t);
+  else if (t < p.tRel - 0.35) bp = wpos(TH.glove);
   else if (t < p.tRel) bp = wpos(TH.hand.R);
   else if (t < p.tB) { bp = ballFlight(p, t); flying = true; }
   else if (p.kind === 'drop') bp = dropBall(p, t);
@@ -827,6 +763,21 @@ function update(t) {
     d.scale.setScalar(0.15 + k * 0.4); d.material.opacity = 0.7 * (1 - k);
   });
 }
+const HIT_PT = V(-0.1, 0.85, 0.35), G = 9.8, BALL_R = 0.037;
+// off the bat down into the turf, hops that lose height at every bounce, a roll, then up into the glove
+function grounder(p, t) {
+  const T1 = p.tField - p.tHit, tau = t - p.tHit, u = clamp(tau / T1, 0, 1), bunt = p.who === 'P';
+  const pos = HIT_PT.clone().lerp(p.fieldPt, 1 - Math.pow(1 - u, 1.25));          // it slows down on the grass
+  const v = bunt ? 3 : 2, e = bunt ? 0.35 : 0.5, y0 = HIT_PT.y, t1 = (-v + Math.sqrt(v * v + 2 * G * (y0 - BALL_R))) / G;
+  let y = BALL_R;
+  if (tau < t1) y = y0 - v * tau - G / 2 * tau * tau;
+  else {
+    let vi = v + G * t1, s = tau - t1;
+    for (let k = 0; k < 8; k++) { vi *= e; const d = 2 * vi / G; if (s < d) { y = BALL_R + vi * s - G / 2 * s * s; break; } s -= d; }
+  }
+  pos.y = lerp(y, p.fieldPt.y, ease((tau - (T1 - 0.16)) / 0.16));
+  return pos;
+}
 function dropBall(p, t) {
   // the ball hits the pocket, pops out and bounces away
   const tau = t - p.tB, R0 = 0.037;
@@ -839,8 +790,8 @@ function dropBall(p, t) {
 }
 function ballFlight(p, t) {
   const u = clamp((t - p.tRel) / (p.tB - p.tRel), 0, 1);
-  const d = p.release.distanceTo(p.target);
-  const v = p.release.clone().lerp(p.target, u); v.y += d * 0.022 * 4 * u * (1 - u);
+  const tau = clamp(t - p.tRel, 0, p.tB - p.tRel), v = p.release.clone().lerp(p.target, u);
+  v.y += G / 2 * tau * (p.tB - p.tRel - tau);                                    // the arc gravity gives a throw of this flight time
   return v;
 }
 function angDiff(a, b) { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; }
@@ -863,16 +814,17 @@ function liveCam(t) {
   if (t < p.tHit) look = home;
   else if (t < p.tField) look = home.lerp(p.uLookF, ease((t - p.tHit) / (p.tField - p.tHit)));
   else look = p.uLookF.clone().lerp(p.uLook, ease((t - p.tField) / Math.max(0.2, p.tRel - 0.3 - p.tField)));
-  cam.fov = lerp(52, p.uFov, ease((t - p.tField) / 0.6));
+  if (cam.aspect < 1) look.lerp(BAG, 0.55 * ease((t - p.tField) / 0.6));        // a phone is narrow: keep bag and runner in the middle
+  setFov(lerp(52, p.uFov, ease((t - p.tField) / 0.6)));
   cam.position.copy(pos);
   cam.lookAt(look);
   cam.updateProjectionMatrix();
 }
 function replayCams() {
   const p = play;
-  cam.fov = 42;
+  setFov(cam.aspect > 1 ? 44 : 42);
   cam.position.copy(BAG).addScaledVector(FOUL, 4.6).addScaledVector(uH, 1.6).setY(1.5);
-  cam.lookAt(BAG.clone().addScaledVector(u2, 0.4).setY(0.5));
+  cam.lookAt(BAG.clone().addScaledVector(u2, 0.4).setY(cam.aspect > 1 ? 0.35 : 0.7));
   cam.updateProjectionMatrix();
   const side = V(-p.dirT.z, 0, p.dirT.x); if (side.dot(FOUL) > 0) side.negate();
   camA.position.copy(p.keyPt).addScaledVector(side, 1.5).addScaledVector(p.dirT, 0.5); camA.position.y += 0.55;
@@ -880,13 +832,16 @@ function replayCams() {
   camB.position.copy(CONTACT).addScaledVector(FOUL, 1.1).addScaledVector(uH, 0.25).setY(0.3);
   camB.lookAt(BAG.clone().setY(0.06)); camB.updateProjectionMatrix();
 }
-let titleAngle = 0;
+// portrait phones: widen the view so the bag and the fielder both stay in frame
+function setFov(fov) { cam.fov = cam.aspect >= 0.8 ? fov : Math.min(95, 2 / Math.PI * 180 * Math.atan(Math.tan(fov * Math.PI / 360) / Math.max(cam.aspect * 1.25, 0.6))); }
+// title: a slow crane shot from behind the plate, the lit diamond and the skyline ahead; the subject sits beside the text
+let titleTime = 0;
 function titleCam(dt) {
-  titleAngle += dt * 0.07;
-  const c = V(-4, 0, 18);
-  cam.fov = 50;
-  cam.position.set(c.x + Math.cos(titleAngle) * 32, 11, c.z + Math.sin(titleAngle) * 32);
-  cam.lookAt(c.x, 1, c.z); cam.updateProjectionMatrix();
+  titleTime += dt;
+  const a = Math.sin(titleTime * 0.09) * 0.5, wide = cam.aspect > 1;
+  cam.fov = wide ? 46 : 62;
+  cam.position.set(Math.sin(a) * 30, 7.5 + Math.sin(titleTime * 0.13) * 1.5, 22 - Math.cos(a) * 34);
+  cam.lookAt(wide ? 7 * Math.cos(a) : 0, wide ? 4.5 : 0, 26 + (wide ? 7 * Math.sin(a) : 0)); cam.updateProjectionMatrix();
 }
 
 /* ---------------- audio ---------------- */
@@ -959,7 +914,7 @@ function refreshStats() {
 function startGame() {
   initAudio();
   results = []; score = 0; streak = 0; pulledLeft = true;
-  $('title').classList.add('hidden'); $('summary').classList.add('hidden');
+  $('title').classList.add('hidden'); $('summary').classList.add('hidden'); $('app').classList.remove('on-title'); resize();
   nextPlay();
 }
 function nextPlay() {
@@ -976,7 +931,7 @@ function nextPlay() {
 }
 function beginLive() {
   $('countdown').classList.remove('show');
-  state = 'live';
+  state = 'live'; park.crowd(0.12);
   liveStart = performance.now() + 60;
   const p = play;
   if (actx) {
@@ -1013,6 +968,7 @@ function decide(call) {
   ui.prompt.textContent = timeout ? '時間到！' : '判決結果';
   sfx(correct ? 'good' : 'bad', 0.15);
   showBanner(correct, timeout, pts);
+  park.crowd(correct ? 0.75 : 0.3); setTimeout(() => park.crowd(0.04), 2600);
   refreshStats();
   // panel
   const off = $('offCall').parentElement;
@@ -1020,7 +976,7 @@ function decide(call) {
   $('offCall').textContent = p.call;
   $('offYou').textContent = timeout ? '你沒有判決' : `你判 ${call}${correct ? ' ✓' : ' ✗'}`;
   ui.calls.classList.add('hidden'); ui.after.classList.remove('hidden');
-  $('btnNext').textContent = results.length >= N ? '看成績 →' : '下一球 →';
+  $('btnNext').textContent = results.length >= N ? '看成績' : '下一球';
   clearTimeout(bannerTimer);
   bannerTimer = setTimeout(() => { hideBanner(); startReplay(); }, 1700);
 }
@@ -1057,15 +1013,14 @@ function startReplay() {
   state = 'replay';
   replayCams();
   $('replayTag').style.display = 'flex';
-  $('replayDelta').textContent = diffText(p) + (p.pulled ? '・腳離壘' : '');
-  $('btnSkip').style.display = 'block';
+  $('replayDelta').textContent = diffText(p) + (p.pulled ? '，腳離壘' : '');
   $('insetA').querySelector('span').textContent = p.kind === 'jump' ? '一壘手落地' : p.kind === 'tag' ? '觸殺' : '手套';
   $('insetA').classList.remove('hit'); $('insetB').classList.remove('hit');
   layoutInsets(true);
 }
 function stopReplay() {
   replay = null;
-  $('replayTag').style.display = 'none'; $('btnSkip').style.display = 'none';
+  $('replayTag').style.display = 'none';
   layoutInsets(false);
 }
 function showSummary() {
@@ -1083,7 +1038,7 @@ function showSummary() {
   $('smBest').textContent = fmt(Math.max(best, score));
   $('smNew').style.display = isNew ? 'block' : 'none';
   $('smGrid').innerHTML = results.map(r => `<span class="${r.correct ? 'ok' : r.timeout ? 'to' : 'ng'}">${r.call === 'OUT' ? 'O' : 'S'}</span>`).join('');
-  $('summary').classList.remove('hidden');
+  $('summary').classList.remove('hidden'); $('app').classList.add('on-title'); resize();
   refreshStats();
 }
 function shareText() {
@@ -1113,16 +1068,19 @@ const blit = new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial({
 blit.frustumCulled = false;
 const blitScene = new T.Scene(), blitCam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1); blitScene.add(blit);
 let insetTick = 0;
+// resolution: as sharp as the screen up to about 3.5 million pixels, then whatever the machine can keep up with
+let quality = 1;
 function resize() {
   W = stage.clientWidth; H = stage.clientHeight;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(3.5e6 / Math.max(1, W * H))) * quality);
   renderer.setSize(W, H, false);
   cam.aspect = W / H; cam.updateProjectionMatrix();
   layoutInsets(insetOn);
 }
 function insetRects() {
-  const m = 8, w = Math.round(Math.min(W * 0.44, 220)), h = Math.round(w * 0.72);
-  return [{ x: W - w - m, y: m, w, h }, { x: W - w - m, y: m * 2 + h, w, h }];
+  const wide = W > H, m = 12, top = 68, free = H <= 480 ? W * 0.27 : (W - Math.min(620, W - 24)) / 2 - m * 2,          // room beside the call panel
+    w = Math.round(wide ? clamp(free, 150, 400) : Math.min(W * 0.42, 240)), h = Math.round(Math.min(w * 0.72, (H - top - m * 2) / 2));
+  return [{ x: W - w - m, y: top, w, h }, { x: W - w - m, y: top + m + h, w, h }];
 }
 function layoutInsets(on) {
   insetOn = on;
@@ -1139,8 +1097,18 @@ function layoutInsets(on) {
 }
 window.addEventListener('resize', resize);
 
+// too slow for a second and a half in a row (median frame over 24 ms): draw fewer pixels. It never goes back up, so it cannot flicker
+const pace = [];
+function keepPace(ms) {
+  if (ms > 250) { pace.length = 0; return; }                 // the tab was away, or a one-off
+  pace.push(ms);
+  if (pace.length < 60) return;
+  const mid = pace.sort((a, b) => a - b)[30]; pace.length = 0;
+  if (mid > 24 && quality > 0.6) { quality = Math.max(0.6, quality * (mid > 40 ? 0.7 : 0.84)); resize(); }
+}
 function frame(now) {
   requestAnimationFrame(frame);
+  keepPace(now - lastFrame);
   const dt = Math.min(0.1, (now - lastFrame) / 1000); lastFrame = now;
   if (pausedAt !== null) return;
   if (debugT !== null && play) { update(debugT); liveCam(debugT); render(); return; }
@@ -1184,6 +1152,7 @@ function markInset(id, first) {
 }
 let debugCam = null, debugT = null;
 function render() {
+  park.tick(performance.now() / 1000);
   if (debugCam) { cam.fov = debugCam[6]; cam.position.set(debugCam[0], debugCam[1], debugCam[2]); cam.lookAt(debugCam[3], debugCam[4], debugCam[5]); cam.updateProjectionMatrix(); }
   renderer.setScissorTest(false);
   renderer.setViewport(0, 0, W, H);
@@ -1214,7 +1183,6 @@ ui.safe.onclick = () => decide('SAFE');
 ui.out.onclick = () => decide('OUT');
 $('btnNext').onclick = () => { if (state === 'result' || state === 'replay') nextPlay(); };
 $('btnReplay').onclick = () => { if (state === 'replay' || state === 'result') { hideBanner(); state = 'result'; startReplay(); } };
-$('btnSkip').onclick = () => { if (state === 'replay') nextPlay(); };
 $('btnShare').onclick = async () => {
   const text = shareText();
   try { if (navigator.share) { await navigator.share({ text }); return; } } catch (e) { return; }
@@ -1223,7 +1191,7 @@ $('btnShare').onclick = async () => {
 $('btnHelp').onclick = () => $('help').classList.remove('hidden');
 $('btnHelpClose').onclick = () => $('help').classList.add('hidden');
 const sndBtn = $('btnSound');
-const paintSound = () => { sndBtn.textContent = soundOn ? '🔊' : '🔇'; };
+const paintSound = () => { sndBtn.classList.toggle('muted', !soundOn); sndBtn.setAttribute('aria-pressed', String(soundOn)); };
 sndBtn.onclick = () => {
   soundOn = !soundOn; store.set('fbu-sound', soundOn ? '1' : '0'); paintSound();
   initAudio(); if (master) master.gain.value = soundOn ? 1 : 0;
@@ -1270,9 +1238,16 @@ const best = +store.get('fbu-best') || 0;
 if (best) $('tBest').textContent = `最佳紀錄 ${fmt(best)} 分`;
 
 // test hook (used by automated checks)
-window.__fbu = { liveCam: t => liveCam(t), project: v => { cam.updateMatrixWorld(); return v.clone().project(cam); }, debugCam: v => { debugCam = v; }, debugT: v => { debugT = v; }, update: t => update(t), makePlay: (i, pl, k) => makePlay(i, pl, k), fig: () => fig, get state() { return state; }, get play() { return play; }, get simT() { return simT; }, decide, nextPlay, startGame, get results() { return results; } };
+window.__fbu = { info: () => renderer.info, get quality() { return quality; }, liveCam: t => liveCam(t), project: v => { cam.updateMatrixWorld(); return v.clone().project(cam); }, debugCam: v => { debugCam = v; }, debugT: v => { debugT = v; }, update: t => update(t), makePlay: (i, pl, k) => makePlay(i, pl, k), fig: () => fig, get ball() { return ball; }, get state() { return state; }, get play() { return play; }, get simT() { return simT; }, decide, nextPlay, startGame, get results() { return results; } };
 
 resize();
 refreshStats();
+{ // draw one frame of everything a game will need (dust, ball trail, both replay insets), so that no shader is compiled mid-play
+  makePlay(0, false); update(play.tR + 0.1); replayCams(); layoutInsets(true);
+  const shown = [...ghosts, ...dust].map(o => { const v = o.visible; o.visible = true; return [o, v]; });
+  const s0 = state; state = 'replay'; render(); state = s0;
+  shown.forEach(([o, v]) => { o.visible = v; }); layoutInsets(false);
+}
+lastFrame = performance.now();
 requestAnimationFrame(frame);
 };

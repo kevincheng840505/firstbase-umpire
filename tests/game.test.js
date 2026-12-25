@@ -23,6 +23,7 @@ before(async () => { w = await boot({ seed: 3, AudioContext: FakeAudio }); F = w
 
 test('index.html is built from the current src/', () => {
   assert.equal(w.bundledGame.trim(), src('game.js').trim(), 'run python3 tools/build.py');
+  assert.ok(w.html.includes(src('park.js').trim()), 'run python3 tools/build.py');
   assert.ok(w.html.includes(src('style.css').trim()), 'run python3 tools/build.py');
   const markup = src('template.html'); const body = markup.slice(markup.indexOf('<body>'), markup.indexOf('<script>'));
   assert.ok(w.html.includes(body), 'run python3 tools/build.py');
@@ -76,6 +77,31 @@ describe('the picture agrees with the call', () => {
   test("the first baseman's foot: on the bag for a clean catch, clearly off it when pulled", () => {
     const foot = kind => { const p = F.makePlay(5, true, kind); F.update(p.tB); return offBag(at(F.fig().F1B.tip.R)); };
     assert.ok(foot('normal') < 0.1); assert.ok(foot('pulled') > 0.25);
+  });
+});
+
+describe('the ball obeys physics and the players stay on the ground', () => {
+  const at = o => { o.updateWorldMatrix(true, false); const e = o.matrixWorld.elements; return [e[12], e[13], e[14]]; };
+  test('tag: made with both feet off the bag, and never within 40 ms of the runner', () => {
+    for (let i = 0; i < 12; i++) {
+      const p = F.makePlay(9, true, 'tag'); assert.ok(Math.abs(p.delta) >= 0.04);
+      F.update(p.tK); const g = at(F.fig().F1B.glove), c = p.contact;
+      assert.ok(Math.hypot(g[0] - c.x, g[2] - c.z) < 0.08, 'the glove reaches the runner');
+      const t = ['L', 'R'].map(k => at(F.fig().F1B.tip[k])); for (const [x, , z] of t) assert.ok(Math.hypot(x + 19.13, z - 19.4) > 0.3, 'foot clear of the bag');
+    }
+  });
+  test('a grounder bounces on the turf and never goes through it', () => {
+    for (let i = 0; i < 8; i++) {
+      const p = F.makePlay(i, true, 'normal'); let low = 9, turns = 0, last = 0, dir = 0;
+      for (let t = p.tHit; t <= p.tField; t += 0.004) { F.update(t); const y = F.ball.position.y; low = Math.min(low, y); const d = Math.sign(y - last); if (d > 0 && dir < 0) turns++; dir = d; last = y; }
+      assert.ok(low > 0.03 && low < 0.06, `lowest ${low}`); assert.ok(turns >= 1, 'bounces');
+    }
+  });
+  test('no player sinks: hips stay at a plausible height all the way through a play', () => {
+    for (const kind of ['normal', 'jump', 'tag', 'pulled', 'drop']) {
+      const p = F.makePlay(6, true, kind);
+      for (let t = p.tStart; t < p.tFreeze + 0.4; t += 0.05) { F.update(t); for (const k of ['R', 'F1B', 'P', p.who]) { const y = at(F.fig()[k].rb.bones.Bip01_Pelvis)[1]; assert.ok(y > 0.4 && y < 1.75, `${kind} ${k} hips at ${y}`); } }
+    }
   });
 });
 

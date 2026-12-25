@@ -2,12 +2,13 @@
 """Bundle src/ + vendor/three into a single self-contained index.html (works offline / from file://)."""
 import base64, pathlib, re
 
-from trim_glb import trim
-
 root = pathlib.Path(__file__).resolve().parent.parent
 tpl = (root / 'src/template.html').read_text(encoding='utf-8')
 css = (root / 'src/style.css').read_text(encoding='utf-8')
+FONTS = [('Barlow Condensed', 700, 'normal', 'barlow-700'), ('Barlow Condensed', 800, 'normal', 'barlow-800'), ('Barlow Condensed', 800, 'italic', 'barlow-800i'), ('Noto Sans TC UI', '700 900', 'normal', 'noto-tc')]
+css = ''.join(f"@font-face{{font-family:'{n}';font-weight:{w};font-style:{st};src:url(data:font/woff2;base64,{base64.b64encode((root / f'assets/fonts/{f}.woff2').read_bytes()).decode()}) format('woff2')}}\n" for n, w, st, f in FONTS) + css
 game = (root / 'src/game.js').read_text(encoding='utf-8')
+park = (root / 'src/park.js').read_text(encoding='utf-8')
 three = (root / 'vendor/three.module.min.js').read_text(encoding='utf-8')
 
 # turn the ES module's trailing `export{a as B,...};` into `window.THREE={B:a,...}`
@@ -38,24 +39,17 @@ def es_to_iife(src, ns):
 bgu = es_to_iife((root / 'vendor/BufferGeometryUtils.js').read_text(encoding='utf-8'), '__BGU')
 gltf = es_to_iife((root / 'vendor/GLTFLoader.js').read_text(encoding='utf-8'), '__GLTF')
 gltf = bgu + '\n' + gltf + '\nwindow.THREE.GLTFLoader = window.__GLTF.GLTFLoader;'
-# players.glb still holds the old MakeHuman athletes; the Rocketbox players replaced them, so most of it is never
-# drawn. Left out of the bundle:
-DROP = {'players': {'athlete_body', 'athlete_hair', 'athlete_jersey', 'athlete_pants', 'belt', 'decal_back', 'decal_chest',
-                    'tex_jersey_mask', 'tex_pants_mask', 'tex_skin_african', 'tex_skin_asian'}}
-
-
-def model_bytes(name):
-    data = (root / f'assets/models/{name}.glb').read_bytes()
-    return trim(data, DROP[name]) if name in DROP else data
-
-
-models = 'window.__GLB={' + ','.join(
-    f'{name}:"' + base64.b64encode(model_bytes(name)).decode() + '"'
-    for name in ('players', 'stadium', 'players_rb')) + '};'
-models += 'window.__FIELD="data:image/webp;base64,' + base64.b64encode((root / 'assets/textures/field.webp').read_bytes()).decode() + '";'
+b64 = lambda f: base64.b64encode((root / 'assets' / f).read_bytes()).decode()
+webp = lambda f: '"data:image/webp;base64,' + b64(f) + '"'
+team = sorted((root / 'assets/textures/team').glob('*.webp'))
+models = 'window.__GLB={' + ','.join(f'{n}:"{b64(f"models/{n}.glb")}"' for n in ('ballpark', 'team')) + '};'
+models += 'window.__BIN={seats:"' + b64('models/seats.bytes') + '"};'
+models += 'window.__MOTIONS=' + (root / 'assets/models/motions.json').read_text() + ';'
+models += 'window.__IMG={' + ','.join([f'{k}:{webp(f"textures/{f}.webp")}' for k, f in {'ballparkTex': 'ballpark', 'crowd': 'crowd', 'grass': 'grass', 'clay': 'clay', 'groundN': 'ground_n'}.items()]
+                                       + [f'"team/{f.stem}":{webp(f"textures/team/{f.name}")}' for f in team]) + '};'
 
 out = (tpl.replace('/*__CSS__*/', css).replace('/*__THREE__*/', three)
        .replace('/*__GLTF__*/', gltf.replace('</script', '<\\/script'))
-       .replace('/*__MODELS__*/', models).replace('/*__GAME__*/', game))
+       .replace('/*__MODELS__*/', models).replace('/*__PARK__*/', park).replace('/*__GAME__*/', game))
 (root / 'index.html').write_text(out, encoding='utf-8')
 print('wrote index.html', len(out) // 1024, 'KB')
