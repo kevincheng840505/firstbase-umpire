@@ -814,16 +814,17 @@ function liveCam(t) {
   if (t < p.tHit) look = home;
   else if (t < p.tField) look = home.lerp(p.uLookF, ease((t - p.tHit) / (p.tField - p.tHit)));
   else look = p.uLookF.clone().lerp(p.uLook, ease((t - p.tField) / Math.max(0.2, p.tRel - 0.3 - p.tField)));
-  cam.fov = lerp(52, p.uFov, ease((t - p.tField) / 0.6));
+  if (cam.aspect < 1) look.lerp(BAG, 0.55 * ease((t - p.tField) / 0.6));        // a phone is narrow: keep bag and runner in the middle
+  setFov(lerp(52, p.uFov, ease((t - p.tField) / 0.6)));
   cam.position.copy(pos);
   cam.lookAt(look);
   cam.updateProjectionMatrix();
 }
 function replayCams() {
   const p = play;
-  cam.fov = 42;
+  setFov(cam.aspect > 1 ? 44 : 42);
   cam.position.copy(BAG).addScaledVector(FOUL, 4.6).addScaledVector(uH, 1.6).setY(1.5);
-  cam.lookAt(BAG.clone().addScaledVector(u2, 0.4).setY(0.5));
+  cam.lookAt(BAG.clone().addScaledVector(u2, 0.4).setY(cam.aspect > 1 ? 0.35 : 0.7));
   cam.updateProjectionMatrix();
   const side = V(-p.dirT.z, 0, p.dirT.x); if (side.dot(FOUL) > 0) side.negate();
   camA.position.copy(p.keyPt).addScaledVector(side, 1.5).addScaledVector(p.dirT, 0.5); camA.position.y += 0.55;
@@ -831,13 +832,16 @@ function replayCams() {
   camB.position.copy(CONTACT).addScaledVector(FOUL, 1.1).addScaledVector(uH, 0.25).setY(0.3);
   camB.lookAt(BAG.clone().setY(0.06)); camB.updateProjectionMatrix();
 }
-let titleAngle = 0;
+// portrait phones: widen the view so the bag and the fielder both stay in frame
+function setFov(fov) { cam.fov = cam.aspect >= 0.8 ? fov : Math.min(95, 2 / Math.PI * 180 * Math.atan(Math.tan(fov * Math.PI / 360) / Math.max(cam.aspect * 1.25, 0.6))); }
+// title: a slow crane shot from behind the plate, the lit diamond and the skyline ahead; the subject sits beside the text
+let titleTime = 0;
 function titleCam(dt) {
-  titleAngle += dt * 0.07;
-  const c = V(-4, 0, 18);
-  cam.fov = 50;
-  cam.position.set(c.x + Math.cos(titleAngle) * 32, 11, c.z + Math.sin(titleAngle) * 32);
-  cam.lookAt(c.x, 1, c.z); cam.updateProjectionMatrix();
+  titleTime += dt;
+  const a = Math.sin(titleTime * 0.09) * 0.5, wide = cam.aspect > 1;
+  cam.fov = wide ? 46 : 62;
+  cam.position.set(Math.sin(a) * 30, 7.5 + Math.sin(titleTime * 0.13) * 1.5, 22 - Math.cos(a) * 34);
+  cam.lookAt(wide ? 7 * Math.cos(a) : 0, wide ? 4.5 : 0, 26 + (wide ? 7 * Math.sin(a) : 0)); cam.updateProjectionMatrix();
 }
 
 /* ---------------- audio ---------------- */
@@ -910,7 +914,7 @@ function refreshStats() {
 function startGame() {
   initAudio();
   results = []; score = 0; streak = 0; pulledLeft = true;
-  $('title').classList.add('hidden'); $('summary').classList.add('hidden');
+  $('title').classList.add('hidden'); $('summary').classList.add('hidden'); $('app').classList.remove('on-title'); resize();
   nextPlay();
 }
 function nextPlay() {
@@ -927,7 +931,7 @@ function nextPlay() {
 }
 function beginLive() {
   $('countdown').classList.remove('show');
-  state = 'live';
+  state = 'live'; park.crowd(0.12);
   liveStart = performance.now() + 60;
   const p = play;
   if (actx) {
@@ -964,6 +968,7 @@ function decide(call) {
   ui.prompt.textContent = timeout ? '時間到！' : '判決結果';
   sfx(correct ? 'good' : 'bad', 0.15);
   showBanner(correct, timeout, pts);
+  park.crowd(correct ? 0.75 : 0.3); setTimeout(() => park.crowd(0.04), 2600);
   refreshStats();
   // panel
   const off = $('offCall').parentElement;
@@ -971,7 +976,7 @@ function decide(call) {
   $('offCall').textContent = p.call;
   $('offYou').textContent = timeout ? '你沒有判決' : `你判 ${call}${correct ? ' ✓' : ' ✗'}`;
   ui.calls.classList.add('hidden'); ui.after.classList.remove('hidden');
-  $('btnNext').textContent = results.length >= N ? '看成績 →' : '下一球 →';
+  $('btnNext').textContent = results.length >= N ? '看成績' : '下一球';
   clearTimeout(bannerTimer);
   bannerTimer = setTimeout(() => { hideBanner(); startReplay(); }, 1700);
 }
@@ -1008,15 +1013,14 @@ function startReplay() {
   state = 'replay';
   replayCams();
   $('replayTag').style.display = 'flex';
-  $('replayDelta').textContent = diffText(p) + (p.pulled ? '・腳離壘' : '');
-  $('btnSkip').style.display = 'block';
+  $('replayDelta').textContent = diffText(p) + (p.pulled ? '，腳離壘' : '');
   $('insetA').querySelector('span').textContent = p.kind === 'jump' ? '一壘手落地' : p.kind === 'tag' ? '觸殺' : '手套';
   $('insetA').classList.remove('hit'); $('insetB').classList.remove('hit');
   layoutInsets(true);
 }
 function stopReplay() {
   replay = null;
-  $('replayTag').style.display = 'none'; $('btnSkip').style.display = 'none';
+  $('replayTag').style.display = 'none';
   layoutInsets(false);
 }
 function showSummary() {
@@ -1034,7 +1038,7 @@ function showSummary() {
   $('smBest').textContent = fmt(Math.max(best, score));
   $('smNew').style.display = isNew ? 'block' : 'none';
   $('smGrid').innerHTML = results.map(r => `<span class="${r.correct ? 'ok' : r.timeout ? 'to' : 'ng'}">${r.call === 'OUT' ? 'O' : 'S'}</span>`).join('');
-  $('summary').classList.remove('hidden');
+  $('summary').classList.remove('hidden'); $('app').classList.add('on-title'); resize();
   refreshStats();
 }
 function shareText() {
@@ -1064,16 +1068,19 @@ const blit = new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial({
 blit.frustumCulled = false;
 const blitScene = new T.Scene(), blitCam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1); blitScene.add(blit);
 let insetTick = 0;
+// resolution: as sharp as the screen up to about 3.5 million pixels, then whatever the machine can keep up with
+let quality = 1;
 function resize() {
   W = stage.clientWidth; H = stage.clientHeight;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(3.5e6 / Math.max(1, W * H))) * quality);
   renderer.setSize(W, H, false);
   cam.aspect = W / H; cam.updateProjectionMatrix();
   layoutInsets(insetOn);
 }
 function insetRects() {
-  const m = 8, w = Math.round(Math.min(W * 0.44, 220)), h = Math.round(w * 0.72);
-  return [{ x: W - w - m, y: m, w, h }, { x: W - w - m, y: m * 2 + h, w, h }];
+  const wide = W > H, m = 12, top = 68, free = H <= 480 ? W * 0.27 : (W - Math.min(620, W - 24)) / 2 - m * 2,          // room beside the call panel
+    w = Math.round(wide ? clamp(free, 150, 400) : Math.min(W * 0.42, 240)), h = Math.round(Math.min(w * 0.72, (H - top - m * 2) / 2));
+  return [{ x: W - w - m, y: top, w, h }, { x: W - w - m, y: top + m + h, w, h }];
 }
 function layoutInsets(on) {
   insetOn = on;
@@ -1090,8 +1097,18 @@ function layoutInsets(on) {
 }
 window.addEventListener('resize', resize);
 
+// too slow for a second and a half in a row (median frame over 24 ms): draw fewer pixels. It never goes back up, so it cannot flicker
+const pace = [];
+function keepPace(ms) {
+  if (ms > 250) { pace.length = 0; return; }                 // the tab was away, or a one-off
+  pace.push(ms);
+  if (pace.length < 60) return;
+  const mid = pace.sort((a, b) => a - b)[30]; pace.length = 0;
+  if (mid > 24 && quality > 0.6) { quality = Math.max(0.6, quality * (mid > 40 ? 0.7 : 0.84)); resize(); }
+}
 function frame(now) {
   requestAnimationFrame(frame);
+  keepPace(now - lastFrame);
   const dt = Math.min(0.1, (now - lastFrame) / 1000); lastFrame = now;
   if (pausedAt !== null) return;
   if (debugT !== null && play) { update(debugT); liveCam(debugT); render(); return; }
@@ -1166,7 +1183,6 @@ ui.safe.onclick = () => decide('SAFE');
 ui.out.onclick = () => decide('OUT');
 $('btnNext').onclick = () => { if (state === 'result' || state === 'replay') nextPlay(); };
 $('btnReplay').onclick = () => { if (state === 'replay' || state === 'result') { hideBanner(); state = 'result'; startReplay(); } };
-$('btnSkip').onclick = () => { if (state === 'replay') nextPlay(); };
 $('btnShare').onclick = async () => {
   const text = shareText();
   try { if (navigator.share) { await navigator.share({ text }); return; } } catch (e) { return; }
@@ -1175,7 +1191,7 @@ $('btnShare').onclick = async () => {
 $('btnHelp').onclick = () => $('help').classList.remove('hidden');
 $('btnHelpClose').onclick = () => $('help').classList.add('hidden');
 const sndBtn = $('btnSound');
-const paintSound = () => { sndBtn.textContent = soundOn ? '🔊' : '🔇'; };
+const paintSound = () => { sndBtn.classList.toggle('muted', !soundOn); sndBtn.setAttribute('aria-pressed', String(soundOn)); };
 sndBtn.onclick = () => {
   soundOn = !soundOn; store.set('fbu-sound', soundOn ? '1' : '0'); paintSound();
   initAudio(); if (master) master.gain.value = soundOn ? 1 : 0;
@@ -1222,9 +1238,16 @@ const best = +store.get('fbu-best') || 0;
 if (best) $('tBest').textContent = `最佳紀錄 ${fmt(best)} 分`;
 
 // test hook (used by automated checks)
-window.__fbu = { liveCam: t => liveCam(t), project: v => { cam.updateMatrixWorld(); return v.clone().project(cam); }, debugCam: v => { debugCam = v; }, debugT: v => { debugT = v; }, update: t => update(t), makePlay: (i, pl, k) => makePlay(i, pl, k), fig: () => fig, get state() { return state; }, get play() { return play; }, get simT() { return simT; }, decide, nextPlay, startGame, get results() { return results; } };
+window.__fbu = { info: () => renderer.info, get quality() { return quality; }, liveCam: t => liveCam(t), project: v => { cam.updateMatrixWorld(); return v.clone().project(cam); }, debugCam: v => { debugCam = v; }, debugT: v => { debugT = v; }, update: t => update(t), makePlay: (i, pl, k) => makePlay(i, pl, k), fig: () => fig, get ball() { return ball; }, get state() { return state; }, get play() { return play; }, get simT() { return simT; }, decide, nextPlay, startGame, get results() { return results; } };
 
 resize();
 refreshStats();
+{ // draw one frame of everything a game will need (dust, ball trail, both replay insets), so that no shader is compiled mid-play
+  makePlay(0, false); update(play.tR + 0.1); replayCams(); layoutInsets(true);
+  const shown = [...ghosts, ...dust].map(o => { const v = o.visible; o.visible = true; return [o, v]; });
+  const s0 = state; state = 'replay'; render(); state = s0;
+  shown.forEach(([o, v]) => { o.visible = v; }); layoutInsets(false);
+}
+lastFrame = performance.now();
 requestAnimationFrame(frame);
 };

@@ -23,7 +23,8 @@ from PIL import Image, ImageDraw, ImageFilter
 from scipy import ndimage as nd
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); MODELS = os.path.join(ROOT, 'assets', 'models'); OUT_T = os.path.join(ROOT, 'assets', 'textures', 'team'); os.makedirs(OUT_T, exist_ok=True)
-SCAN = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, 'unity', 'Assets', 'Models')
+SCAN = sys.argv[1:2] or [os.path.join(ROOT, 'unity', 'Assets', d) for d in ('Models', 'Textures')]
+def scan_file(n): return next(p for p in (os.path.join(d, n) for d in SCAN) if os.path.exists(p))
 CT = {5121: np.uint8, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}; TN = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4, 'MAT4': 16}
 
 
@@ -237,7 +238,7 @@ def write(path, src, items, extras):
 
 
 def main():
-    rb, props, scan = Glb(os.path.join(MODELS, 'players_rb.glb')), Glb(os.path.join(MODELS, 'players.glb')), Glb(os.path.join(SCAN, 'glove_scan.glb'))
+    rb, props, scan = Glb(os.path.join(MODELS, 'players_rb.glb')), Glb(os.path.join(MODELS, 'players.glb')), Glb(scan_file('glove_scan.glb'))
     body = {n: list(rb.prims(n)) for n in ('rb_lower', 'rb_upperA', 'rb_upperB')}; pick = lambda n, m: next(p for p in body[n] if p['mat'] == m); lower = body['rb_lower'][0]
     raw = {v: [dict(p, POSITION=p['POSITION'].copy()) for p in body['rb_upper' + v] if p['mat'] == 'rb_upper' + v] for v in 'AB'}; rawl = [dict(lower, POSITION=lower['POSITION'].copy())]
     body['rb_lower'].append(waist(lower, [pick('rb_upperA', 'rb_upperA'), pick('rb_upperB', 'rb_upperB')]))
@@ -272,7 +273,7 @@ def main():
     for n in ('lower_n', 'upperA_n', 'upperB_n', 'headA_n', 'headB_n'): save(rb.image(n), n, 80)
     save(cap_texture().convert('RGB'), 'cap', 80); # the scan's atlas is thousands of tiny islands on black: carry their colours outward, or the glove turns dark from a few metres away
     _, cov = positions(scan.prims('glove_scan'), 2048)
-    for f, n, q in (('glove_scan.jpg', 'glove', 86), ('glove_scan_n.png', 'glove_n', 80)): save(Image.fromarray(spread(np.asarray(Image.open(os.path.join(SCAN, f)).convert('RGB')), nd.binary_erosion(cov))), n, q, 1024)
+    for f, n, q in (('glove_scan.jpg', 'glove', 86), ('glove_scan_n.png', 'glove_n', 80)): save(Image.fromarray(spread(np.asarray(Image.open(scan_file(f)).convert('RGB')), nd.binary_erosion(cov))), n, q, 1024)
     print(sum(os.path.getsize(os.path.join(OUT_T, f)) for f in os.listdir(OUT_T)) // 1024, 'KB of textures')
 
 

@@ -10,30 +10,24 @@
 </style>
 </head>
 <body>
-<div id="app">
-  <header class="top">
-    <div class="logo">
-      <svg viewBox="0 0 32 32" class="logo-ball" aria-hidden="true"><circle cx="16" cy="16" r="13" fill="#f4f1e8"/><path d="M8 6c4 5 4 15 0 20M24 6c-4 5-4 15 0 20" stroke="#e0453a" stroke-width="1.8" fill="none" stroke-dasharray="2 2.2"/></svg>
-      <div class="logo-text"><b>SAFE <i>or</i> OUT</b><small>一壘審挑戰</small></div>
-    </div>
-    <div class="top-btns">
-      <button id="btnSound" class="icon-btn" aria-label="音效">🔊</button>
-      <button id="btnHelp" class="icon-btn" aria-label="說明">?</button>
-    </div>
-  </header>
-
-  <section class="stats">
-    <div><label>分數</label><span id="stScore">0</span></div>
-    <div><label>球數</label><span id="stPlay">00<small>/10</small></span></div>
-    <div><label>正確率</label><span id="stAcc">0<small>%</small></span></div>
-  </section>
+<div id="app" class="on-title">
+  <div class="bug">
+    <div class="bug-name"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13" fill="#f3efe4"/><path d="M8 6c4 5 4 15 0 20M24 6c-4 5-4 15 0 20" stroke="#c8281e" stroke-width="2" fill="none" stroke-dasharray="2 2.2"/></svg>一壘審</div>
+    <div class="bug-cell"><label>分數</label><span id="stScore">0</span></div>
+    <div class="bug-cell"><label>球數</label><span id="stPlay">00<small>/10</small></span></div>
+    <div class="bug-cell"><label>正確率</label><span id="stAcc">0<small>%</small></span></div>
+    <div class="pips" id="pips"></div>
+  </div>
+  <div class="top-btns">
+    <button id="btnSound" class="icon-btn" aria-label="音效"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.500 9.500z"/><path class="on" d="M15.500 9a4 4 0 0 1 0 6M18 6.500a7.500 7.500 0 0 1 0 11"/><path class="off" d="M16 9.500l5 5M21 9.500l-5 5"/></svg></button>
+    <button id="btnHelp" class="icon-btn" aria-label="說明">?</button>
+  </div>
 
   <section class="stage" id="stage">
     <canvas id="gl"></canvas>
     <div class="inset-label" id="insetA"><i></i><span>手套</span><em></em></div>
     <div class="inset-label" id="insetB"><i></i><span>跑者的腳</span><em></em></div>
-    <div class="replay-tag" id="replayTag"><b>● 慢動作重播</b><span id="replayDelta"></span></div>
-    <button class="skip-btn" id="btnSkip">跳過 ›</button>
+    <div class="replay-tag" id="replayTag"><b>慢動作重播</b><span id="replayDelta"></span></div>
     <div class="banner" id="banner">
       <div class="banner-top"><span class="pill" id="bnPill">正確</span><span class="call" id="bnCall">OUT</span><span id="bnDelta">差 59 毫秒</span></div>
       <div class="banner-main" id="bnMain">毫釐之間！</div>
@@ -43,19 +37,19 @@
 
     <div class="overlay" id="title">
       <div class="title-card">
-        <div class="t-kicker">FIRST BASE UMPIRE CHALLENGE</div>
-        <h1>SAFE <i>or</i> OUT</h1>
-        <p class="t-sub">你就是一壘審。<br>球先進手套，還是腳先踩到壘包？<br>聽聲音、看腳步，10 球定勝負。</p>
+        <h1><span class="s">SAFE<i>or</i></span><span class="o">OUT</span></h1>
+        <h2>一壘審挑戰</h2>
+        <p class="t-sub">球先進手套，還是腳先踩到壘包？10 個一壘關鍵球，每球 3 秒，由你判決。</p>
         <button class="big-btn" id="btnStart">開始挑戰</button>
         <div class="t-load" id="tLoad">球場載入中…</div>
-        <button class="ghost-btn hidden" id="btnRetry">↻ 重新載入</button>
+        <button class="ghost-btn hidden" id="btnRetry">重新載入</button>
         <div class="t-best" id="tBest"></div>
       </div>
     </div>
 
     <div class="overlay hidden" id="summary">
       <div class="title-card">
-        <div class="t-kicker">GAME SET</div>
+        <div class="sm-new" id="smNew">新紀錄！</div>
         <div class="rank" id="smRank">職棒一軍裁判</div>
         <div class="sm-score" id="smScore">0</div>
         <div class="sm-grid" id="smGrid"></div>
@@ -64,7 +58,6 @@
           <div><label>平均反應</label><b id="smRt">0.0 秒</b></div>
           <div><label>最佳紀錄</label><b id="smBest">0</b></div>
         </div>
-        <div class="sm-new" id="smNew">新紀錄！</div>
         <button class="big-btn" id="btnAgain">再挑戰一次</button>
         <button class="ghost-btn" id="btnShare">分享成績</button>
       </div>
@@ -81,30 +74,27 @@
     <div class="after hidden" id="after">
       <div class="official"><label>正式判決</label><b id="offCall">OUT</b><span id="offYou">你判 SAFE</span></div>
       <div class="after-btns">
-        <button class="ghost-btn" id="btnReplay">↻ 重播</button>
-        <button class="next-btn" id="btnNext">下一球 →</button>
+        <button class="ghost-btn" id="btnReplay">再看一次</button>
+        <button class="next-btn" id="btnNext">下一球</button>
       </div>
     </div>
-    <div class="pips" id="pips"></div>
-    <div class="keys">鍵盤：← / A = SAFE　→ / L = OUT　空白鍵 = 下一球</div>
+    <div class="keys"><kbd>←</kbd> SAFE　<kbd>→</kbd> OUT　<kbd>空白鍵</kbd> 下一球</div>
   </section>
 
   <div class="modal hidden" id="help">
     <div class="modal-card">
-      <h2>怎麼玩</h2>
-      <ol>
-        <li>每局 10 球，每一球都是一壘上的「刺殺 vs. 上壘」。</li>
-        <li>畫面停住後，你有 <b>3 秒</b> 下判決：<b class="g">SAFE</b> 或 <b class="r">OUT</b>。</li>
-        <li><b>球比腳先到 → OUT</b>；腳比球先到（或同時）→ SAFE。</li>
-        <li>注意聽：「啪」是球進手套，「咚」是腳踩壘包。</li>
-        <li>小心！一壘手的腳如果在接球前離開壘包，就算球先到也是 SAFE。</li>
-        <li>你是站在場內的一壘審：擊球後會跑進內野站位。越後面的球，越看不到野手傳球，只能盯著壘包、聽聲音。</li>
-        <li>漏接：球掉出手套 → SAFE。</li>
-        <li>跳接：一壘手跳起來接，要等他的腳<b>落回壘包</b>才算數。</li>
-        <li>觸殺：一壘手離壘接球，手套碰到跑者比跑者踩壘早 → OUT。</li>
-        <li>差距越小、判得越快，分數越高；連續答對有連擊加分。</li>
-      </ol>
-      <p class="credits">球員模型：Microsoft Rocketbox（MIT）。打擊頭盔："Baseball Helmet" by Microsoft，Sketchfab，CC BY 4.0。</p>
+      <h2>怎麼判</h2>
+      <p>你是站在場內的一壘審。擊球後你會跑進內野站位，畫面停住時有 <b>3 秒</b> 下判決。球比腳先到是 <b class="r">OUT</b>；腳先到，或同時到，是 <b class="g">SAFE</b>。</p>
+      <p>閉上眼也有線索：「啪」是球進手套，「咚」是腳踩壘包。越後面的球差距越小，也越看不到傳球的野手。</p>
+      <h3>容易誤判的球</h3>
+      <dl>
+        <dt>腳離壘</dt><dd>一壘手接球前腳就離開壘包，球先到也是 <b class="g">SAFE</b>。</dd>
+        <dt>漏接</dt><dd>球掉出手套，<b class="g">SAFE</b>。</dd>
+        <dt>跳接</dt><dd>要等一壘手的腳落回壘包，才算完成。</dd>
+        <dt>觸殺</dt><dd>一壘手離壘接球，手套比腳先碰到就是 <b class="r">OUT</b>。</dd>
+      </dl>
+      <p>差距越小、判得越快，分數越高。連續答對還有加分。</p>
+      <p class="credits">球員模型：Microsoft Rocketbox（MIT）。打擊頭盔：“Baseball Helmet” by Microsoft，Sketchfab，CC BY 4.0。手套：“Baseball Glove” by Lead Black Tech，Sketchfab，CC BY 4.0（去除商標）。動作：Mixamo。觀眾：MakeHuman（CC0）。字型：Barlow Condensed、Noto Sans TC（OFL）。</p>
       <button class="big-btn" id="btnHelpClose">知道了</button>
     </div>
   </div>

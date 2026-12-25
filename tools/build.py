@@ -5,6 +5,8 @@ import base64, pathlib, re
 root = pathlib.Path(__file__).resolve().parent.parent
 tpl = (root / 'src/template.html').read_text(encoding='utf-8')
 css = (root / 'src/style.css').read_text(encoding='utf-8')
+FONTS = [('Barlow Condensed', 700, 'normal', 'barlow-700'), ('Barlow Condensed', 800, 'normal', 'barlow-800'), ('Barlow Condensed', 800, 'italic', 'barlow-800i'), ('Noto Sans TC UI', '700 900', 'normal', 'noto-tc')]
+css = ''.join(f"@font-face{{font-family:'{n}';font-weight:{w};font-style:{st};src:url(data:font/woff2;base64,{base64.b64encode((root / f'assets/fonts/{f}.woff2').read_bytes()).decode()}) format('woff2')}}\n" for n, w, st, f in FONTS) + css
 game = (root / 'src/game.js').read_text(encoding='utf-8')
 park = (root / 'src/park.js').read_text(encoding='utf-8')
 three = (root / 'vendor/three.module.min.js').read_text(encoding='utf-8')
