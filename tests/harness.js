@@ -71,7 +71,7 @@ async function boot(opts = {}) {
     addEventListener: (t, f) => (docL[t] = docL[t] || []).push(f),
     querySelector: () => makeElement('q'),
   };
-  const storage = new Map();
+  const storage = new Map([['fbu-warm', '1']]);     // somebody who has had the warm-up balls
   const g = {
     document, navigator: { userAgent: 'node' }, console: { log() {}, warn() {}, info() {}, error: (...a) => errors.push(a) },
     localStorage: { getItem: k => storage.has(k) ? storage.get(k) : null, setItem: (k, v) => storage.set(k, v) },

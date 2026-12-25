@@ -9,8 +9,13 @@ const V = (x, y, z) => new T.Vector3(x, y, z);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const lerp = (a, b, t) => a + (b - a) * t;
 const ease = t => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
-const rand = (a, b) => a + Math.random() * (b - a);
-const pick = a => a[Math.floor(Math.random() * a.length)];
+let rng = Math.random;                             // the daily ten swap in a seeded generator while a play is made
+const rand = (a, b) => a + rng() * (b - a);
+const pick = a => a[Math.floor(rng() * a.length)];
+const seeded = text => {                          // the same numbers for the same text, on every machine (FNV-1a into mulberry32)
+  let a = 0x811c9dc5; for (const c of text) a = Math.imul(a ^ c.charCodeAt(0), 0x01000193);
+  return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+};
 const heading = d => Math.atan2(d.x, d.z);
 const flat = v => { const r = v.clone(); r.y = 0; return r; };
 const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* ignore */ } } };
@@ -469,18 +474,18 @@ const THROWERS = {
 const PHI_C = 2 * Math.PI;
 const TAG_MIN = 0.04, JUMP = 0.3, TAG_DT = 0.24;            // jump: catch at the top, foot back on the bag JUMP later; tag: swipe time
 const rot = (v, a) => V(v.x * Math.cos(a) + v.z * Math.sin(a), 0, -v.x * Math.sin(a) + v.z * Math.cos(a));
-function makePlay(i, pulledLeft, force) {
+// Under about 25 ms nobody can tell which came first, so no play is ever closer than that. The later balls are hard because of
+// where the umpire stands and because more of them are trick plays.
+const MIN_GAP = 0.025;
+const TRICKS = [['drop', 2], ['jump', 3], ['tag', 4], ['pulled', 4]];   // and the first ball each can turn up on
+function makePlay(i, pulledLeft, force, side) {      // force: the kind of play; side: 1 the ball first, -1 the foot first
   const diff = i / 9;
-  const maxD = lerp(0.2, 0.04, diff), minD = Math.max(0.006, maxD * 0.18);
-  let mag = rand(minD, maxD), sign = Math.random() < 0.5 ? 1 : -1;
+  let mag = rand(lerp(0.07, MIN_GAP, diff), lerp(0.2, 0.08, diff)), sign = rng() < 0.5 ? 1 : -1;
   // situations: a clean catch, the foot pulled off the bag, a dropped ball, a leap for a high throw, a swipe tag
-  const r = Math.random();
-  let kind = 'normal';
-  if (i >= 4 && pulledLeft && r < 0.2) kind = 'pulled';
-  else if (i >= 4 && r < 0.38) kind = 'tag';
-  else if (i >= 3 && r < 0.53) kind = 'jump';
-  else if (i >= 2 && r < 0.64) kind = 'drop';
-  if (force) kind = force;                     // debug hook
+  const may = TRICKS.filter(([k, from]) => i >= from && (k !== 'pulled' || pulledLeft));
+  let kind = may.length && rng() < lerp(0.3, 0.65, (i - 2) / 7) ? pick(may)[0] : 'normal';
+  if (force) kind = force;
+  if (side) sign = side;
   const pulled = kind === 'pulled';
   if (pulled) { sign = 1; mag = rand(0.05, 0.13); }
   if (kind === 'tag') mag = Math.max(mag, TAG_MIN);   // a tag and a foot landing together cannot be seen: keep them apart
@@ -488,7 +493,7 @@ function makePlay(i, pulledLeft, force) {
   const who = pick(['SS', 'SS', 'SS', '3B', '3B', '2B', '2B', 'P']);
   const th = THROWERS[who];
   const p = {
-    idx: i, diff, kind, who, th, pulled, low: kind === 'normal' && Math.random() < 0.3,
+    idx: i, diff, kind, who, th, pulled, low: kind === 'normal' && rng() < 0.3,
     delta: sign * mag,
     v: rand(7.6, 8.4), ta: 0.9,
     throwV: rand(th.v[0], th.v[1]) * (kind === 'jump' ? 0.92 : 1),
@@ -852,11 +857,44 @@ function initAudio() {
   actx = window.__actx || new AC(); master = actx.createGain(); master.gain.value = soundOn ? 1 : 0; master.connect(actx.destination);
   noiseBuf = actx.createBuffer(1, actx.sampleRate * 2, actx.sampleRate);
   const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  // crowd bed
-  const n = actx.createBufferSource(); n.buffer = noiseBuf; n.loop = true;
-  const f = actx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 700; f.Q.value = 0.6;
-  const g = actx.createGain(); g.gain.value = 0.035; n.connect(f).connect(g).connect(master); n.start();
+  loadSounds();
 }
+/* Recordings (tools/build_sounds.py). The hits are raw samples that start at their attack, so they land on the very moment they are
+ * scheduled for; only the crowd, where a few hundredths do not matter, is mp3. */
+const SOUND = {}, LOOP = { from: 0.2, len: 10.5 };        // the bed's loop, clear of the encoder's padding
+const bytes = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+let bed = null, voices = null;
+function loadSounds() {
+  const { rate, ...hits } = window.__SND.hits;
+  for (const [name, b64] of Object.entries(hits)) {
+    const pcm = new Int16Array(bytes(b64).buffer), buf = SOUND[name] = actx.createBuffer(1, pcm.length, rate), out = buf.getChannelData(0);
+    for (let i = 0; i < pcm.length; i++) out[i] = pcm[i] / 32768;
+  }
+  bed = actx.createGain(); bed.gain.value = 0; bed.connect(master);
+  for (const name of ['bed', 'cheer', 'boo']) actx.decodeAudioData(bytes(window.__SND[name]).buffer, buf => {
+    SOUND[name] = buf; if (name !== 'bed') return;
+    const n = actx.createBufferSource(); n.buffer = buf; n.loop = true; n.loopStart = LOOP.from; n.loopEnd = LOOP.from + LOOP.len; n.connect(bed); n.start(0, LOOP.from);
+    murmur(1);
+  }, () => { /* no crowd, the game still plays */ });
+}
+// the crowd's murmur: 1 is normal; it drops while everyone watches the throw. The later the ball, the louder the park
+function murmur(level, at = 0, glide = 0.3) {
+  if (!bed) return;
+  const t = actx.currentTime + Math.max(0, at); if (!at) bed.gain.cancelScheduledValues(t);
+  bed.gain.setTargetAtTime(level * lerp(0.3, 0.6, free() ? 0 : Math.min(results.length, N) / N), t, glide);
+}
+function clip(when, name, gain, rate = 1) {
+  if (!SOUND[name]) return null;
+  const s = actx.createBufferSource(); s.buffer = SOUND[name]; s.playbackRate.value = rate;
+  const g = actx.createGain(); g.gain.value = gain; s.connect(g).connect(master); s.start(when); pending.push(s); return g;
+}
+const vary = () => 0.96 + Math.random() * 0.08, any = (name, n) => name + Math.floor(Math.random() * n);
+// cheers or boos after the call; hushVoices fades them when the next ball comes up
+function voice(name) {
+  if (!actx) return; hushVoices();
+  voices = clip(actx.currentTime + 0.25, name, lerp(0.45, 0.8, free() ? 0 : results.length / N));
+}
+function hushVoices() { if (voices) voices.gain.setTargetAtTime(0, actx.currentTime, 0.25); voices = null; }
 function noise(when, dur, type, freq, q, gain) {
   const s = actx.createBufferSource(); s.buffer = noiseBuf;
   const f = actx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
@@ -873,16 +911,15 @@ function tone(when, f0, f1, dur, gain, type = 'sine') {
 let pending = [];
 function cancelScheduled() { for (const n of pending) { try { n.stop(); } catch (e) { /* already stopped */ } } pending = []; }
 const SFX = {
-  crack: w => { noise(w, 0.06, 'highpass', 1800, 0.7, 0.9); tone(w, 1900, 900, 0.07, 0.25, 'triangle'); },
-  pitchPop: w => { noise(w, 0.04, 'bandpass', 900, 1.2, 0.5); },
-  pop: w => { noise(w, 0.035, 'bandpass', 1300, 1.4, 1.4); tone(w, 220, 90, 0.06, 0.6); },
-  thud: w => { tone(w, 95, 45, 0.11, 1.0); noise(w, 0.07, 'lowpass', 500, 0.5, 0.5); },
-  good: w => { tone(w, 880, 880, 0.1, 0.25); tone(w + 0.1, 1320, 1320, 0.18, 0.25); noise(w, 1.4, 'bandpass', 900, 0.4, 0.25); },
-  bad: w => { tone(w, 180, 120, 0.3, 0.25, 'sawtooth'); },
-  tag: w => { noise(w, 0.05, 'lowpass', 700, 0.8, 0.9); },
-  step: w => { tone(w, 120, 60, 0.08, 0.55); noise(w, 0.05, 'lowpass', 400, 0.5, 0.35); },
-  bounce: w => { noise(w, 0.03, 'bandpass', 600, 1, 0.3); },
-  tick: w => { tone(w, 1500, 1500, 0.03, 0.12, 'square'); },
+  crack: w => clip(w, 'crack', 0.9, vary()),
+  pitchPop: w => clip(w, any('pop', 3), 0.2, vary()),
+  pop: w => clip(w, any('pop', 3), 1, vary()),
+  thud: w => { clip(w, any('step', 3), 0.6, vary()); tone(w, 95, 45, 0.11, 0.9); },      // the shoe, and the hollow of the bag under it
+  tag: w => { clip(w, any('pop', 3), 0.55, 0.72); },
+  step: w => { clip(w, any('step', 3), 0.6, vary()); tone(w, 120, 60, 0.08, 0.5); },
+  bounce: w => clip(w, any('step', 3), 0.3, 1.2),
+  good: w => { tone(w, 880, 880, 0.1, 0.2); tone(w + 0.1, 1320, 1320, 0.18, 0.2); },
+  bad: w => { tone(w, 180, 120, 0.3, 0.2, 'sawtooth'); },
 };
 function sfx(name, at = 0) { if (!actx) return; SFX[name](actx.currentTime + Math.max(0, at)); }
 function speak(word) {
@@ -892,6 +929,14 @@ function speak(word) {
 
 /* ---------------- game state ---------------- */
 const N = 10, DECIDE = 3.0;
+// mode: 'game' ten balls, 'daily' the same ten for everyone that day, 'practice' as many as you like with no clock and no score.
+// warm: free balls left before somebody's very first game
+let mode = 'game', warm = 0, drill = { kind: '', n: 0, ok: 0 };
+const free = () => mode === 'practice' || warm > 0;
+// the day turns over at midnight in Taiwan, wherever the player is
+const today = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+const load = (key, or) => { try { return JSON.parse(store.get(key)) || or; } catch (e) { return or; } };
+const dailyDone = () => { const d = load('fbu-daily', null); return d && d.day === today() ? d : null; };
 let state = 'title', simT = 0, liveStart = 0, decideStart = 0, results = [], score = 0, streak = 0, pulledLeft = true;
 let replay = null, bannerTimer = null, lastFrame = performance.now(), introUntil = 0, pausedAt = null, timerSaid = null;
 const ui = {
@@ -902,32 +947,69 @@ for (let i = 0; i < N; i++) ui.pips.appendChild(document.createElement('i'));
 
 function refreshStats() {
   ui.score.textContent = fmt(score);
-  ui.play.innerHTML = String(Math.min(results.length + (state === 'summary' ? 0 : 1), N)).padStart(2, '0') + '<small>/10</small>';
+  ui.play.innerHTML = free() ? (warm ? '暖身' : '練習') : String(Math.min(results.length + (state === 'summary' ? 0 : 1), N)).padStart(2, '0') + '<small>/10</small>';
   const ok = results.filter(r => r.correct).length;
   ui.acc.innerHTML = (results.length ? Math.round(ok / results.length * 100) : 0) + '<small>%</small>';
   [...ui.pips.children].forEach((el, i) => {
     const r = results[i];
-    el.className = r ? (r.correct ? 'ok' : r.timeout ? 'to' : 'ng') : (i === results.length && state !== 'summary' && state !== 'title' ? 'cur' : '');
+    el.className = r ? (r.correct ? 'ok' : r.timeout ? 'to' : 'ng') : (i === results.length && state !== 'summary' && state !== 'title' && !free() ? 'cur' : '');
   });
 }
 
-function startGame() {
+function startGame(m = 'game') {
   initAudio();
-  results = []; score = 0; streak = 0; pulledLeft = true;
-  $('title').classList.add('hidden'); $('summary').classList.add('hidden'); $('app').classList.remove('on-title'); resize();
-  nextPlay();
+  mode = m; warm = m !== 'practice' && !store.get('fbu-warm') ? 2 : 0; day = today();
+  results = []; score = 0; streak = 0; pulledLeft = true; Object.assign(drill, { n: 0, ok: 0 });
+  state = 'title';
+  $('title').classList.add('hidden'); $('summary').classList.add('hidden'); $('app').classList.remove('on-title');
+  nextPlay(); resize();
 }
+let day = '';
+function startDaily() {                           // one go a day: afterwards the button shows the result again
+  const d = dailyDone(); if (!d) return startGame('daily');
+  mode = 'daily'; warm = 0; day = d.day; results = d.results; score = d.score; $('title').classList.add('hidden'); showSummary(true);
+}
+function goHome() {
+  hideBanner(); stopReplay(); hushVoices(); cancelScheduled(); murmur(1); mode = 'game'; warm = 0; state = 'title'; results = []; score = 0;
+  $('countdown').classList.remove('show'); $('summary').classList.add('hidden'); $('title').classList.remove('hidden'); $('app').classList.add('on-title');
+  paintDrill(); paintTitle(); refreshStats(); resize();
+}
+const ballName = () => (warm ? `暖身 ${3 - warm}` : mode === 'practice' ? '練習' : `第 ${results.length + 1} 球`);
 function nextPlay() {
-  hideBanner(); stopReplay();
-  if (results.length >= N) return showSummary();
-  makePlay(results.length, pulledLeft);
+  hideBanner(); stopReplay(); hushVoices(); murmur(1);
+  if (warm && state !== 'title' && --warm === 0) store.set('fbu-warm', '1');
+  if (!free() && results.length >= N) return showSummary();
+  const i = results.length;
+  if (warm) makePlay(0, false, 'normal', warm === 2 ? 1 : -1);      // a plain OUT, then a plain SAFE
+  else if (mode === 'practice') makePlay(Math.floor(rand(1, N)), true, drill.kind);
+  else if (mode === 'daily') { rng = seeded(`${day}/${i}`); makePlay(i, pulledLeft); rng = Math.random; }
+  else makePlay(i, pulledLeft);
   if (play.pulled) pulledLeft = false;
   state = 'intro'; simT = play.tStart; introUntil = performance.now() + 900;
-  const cd = $('countdown'); cd.textContent = `第 ${results.length + 1} 球`; cd.classList.add('show');
+  const cd = $('countdown'); cd.textContent = ballName(); cd.classList.add('show');
   ui.calls.classList.remove('hidden'); ui.after.classList.add('hidden');
   setButtons(false); ui.safe.classList.remove('chosen'); ui.out.classList.remove('chosen');
-  ui.prompt.textContent = '注意一壘…'; ui.timerTxt.textContent = ''; ui.timerBar.style.width = '0';
-  refreshStats();
+  ui.prompt.textContent = warm ? '看壘包：球先到，還是腳先到？' : mode === 'practice' ? HINT[drill.kind] : '注意一壘…'; ui.timerTxt.textContent = ''; ui.timerBar.style.width = '0';
+  paintDrill(); refreshStats();
+}
+/* practice and warm-up: what to look for, and labels on the two things to compare */
+const HINT = { '': '看壘包，聽「啪」和「咚」哪個先', normal: '眼睛看腳，耳朵聽球進手套', pulled: '接球時，一壘手的腳還在壘包上嗎？', drop: '球有沒有留在手套裡？', jump: '要等一壘手的腳落回壘包', tag: '手套碰到人，和腳踩到壘包，哪個先？' };
+function paintDrill() {
+  const on = free() && state !== 'title';
+  $('app').classList.toggle('free-play', on);
+  $('drill').classList.toggle('hidden', !on); if (!on) { setMarks(false); return; }
+  $('drillTxt').textContent = warm ? '暖身球不計分' : drill.n ? `練習 ${drill.n} 球，對 ${drill.ok} 球` : '不限時，不計分';
+  $('drillKinds').classList.toggle('hidden', warm > 0);
+  for (const b of $('drillKinds').children) b.classList.toggle('on', b.dataset.kind === drill.kind);
+  $('btnDrillEnd').textContent = warm ? '跳過暖身' : '結束練習';
+}
+const MARKS = [['markA', () => wpos(fig.F1B.glove)], ['markB', () => BAG.clone().setY(BAG_H)]];
+function setMarks(on) { for (const [id] of MARKS) $(id).classList.toggle('show', on); }
+function moveMarks() {
+  const on = free() && (state === 'live' || state === 'decide') && simT > play.tRel - 0.3; setMarks(on); if (!on) return;
+  for (const [id, at] of MARKS) { const v = at().project(cam); $(id).style.transform = `translate(${((v.x + 1) / 2 * W).toFixed(1)}px,${((1 - v.y) / 2 * H).toFixed(1)}px)`; }
+  // during the warm-up they light up as it happens; in practice that would give the answer away
+  $('markA').classList.toggle('hit', warm > 0 && simT >= play.tB); $('markB').classList.toggle('hit', warm > 0 && simT >= play.tR);
 }
 function beginLive() {
   $('countdown').classList.remove('show');
@@ -942,6 +1024,7 @@ function beginLive() {
     if (p.kind === 'tag') sfx('tag', lead + p.tK);
     if (p.kind === 'jump') sfx('step', lead + p.tK);
     if (p.kind === 'drop') sfx('bounce', lead + p.tB + 0.42);
+    murmur(0.25, lead + p.tField, 0.12);          // the park holds its breath
   }
 }
 // screen readers hear whole seconds, not the ten-times-a-second display
@@ -952,21 +1035,22 @@ function decide(call) {
   const rt = (performance.now() - decideStart) / 1000;
   const p = play, timeout = call === null;
   const correct = !timeout && call === p.call;
-  streak = correct ? streak + 1 : 0;
+  if (!free()) streak = correct ? streak + 1 : 0;
   let pts = 0;
-  if (correct) {
+  if (correct && !free()) {
     const close = 1 - clamp(Math.abs(p.delta) / 0.22, 0, 1);
     const speed = clamp(1 - rt / DECIDE, 0, 1);
     pts = 300 + Math.round(close * 800) + Math.round(speed * 300) + (p.kind !== 'normal' ? 300 : 0) + Math.min(streak - 1, 5) * 80;
   }
   score += pts;
-  results.push({ correct, timeout, pts, rt, delta: p.delta, call: p.call, you: call, pulled: p.pulled, kind: p.kind });
+  if (free()) { drill.n++; drill.ok += correct; }
+  else results.push({ correct, timeout, pts, rt, delta: p.delta, call: p.call, you: call, pulled: p.pulled, kind: p.kind });
   if (call) { (call === 'SAFE' ? ui.safe : ui.out).classList.add('chosen'); speak(call === 'SAFE' ? 'Safe!' : "He's out!"); }
   state = 'result';
   setButtons(false);
   ui.timerBar.style.width = '0'; ui.timerTxt.textContent = ''; sayTime(0);
   ui.prompt.textContent = timeout ? '時間到！' : '判決結果';
-  sfx(correct ? 'good' : 'bad', 0.15);
+  sfx(correct ? 'good' : 'bad', 0.15); voice(correct ? 'cheer' : 'boo'); murmur(1);
   showBanner(correct, timeout, pts);
   park.crowd(correct ? 0.75 : 0.3); setTimeout(() => park.crowd(0.04), 2600);
   refreshStats();
@@ -976,7 +1060,8 @@ function decide(call) {
   $('offCall').textContent = p.call;
   $('offYou').textContent = timeout ? '你沒有判決' : `你判 ${call}${correct ? ' ✓' : ' ✗'}`;
   ui.calls.classList.add('hidden'); ui.after.classList.remove('hidden');
-  $('btnNext').textContent = results.length >= N ? '看成績' : '下一球';
+  $('btnNext').textContent = warm === 1 ? '開始比賽' : !free() && results.length >= N ? '看成績' : '下一球';
+  paintDrill();
   clearTimeout(bannerTimer);
   bannerTimer = setTimeout(() => { hideBanner(); startReplay(); }, 1700);
 }
@@ -995,12 +1080,14 @@ function showBanner(correct, timeout, pts) {
   $('bnDelta').textContent = diffText(p);
   let main;
   if (timeout) main = '猶豫就輸了！';
-  else if (!correct) main = p.pulled ? '腳離壘了！' : p.kind === 'drop' ? '球掉了！' : ms < 30 ? '差一點點…' : '誤判！';
+  else if (!correct) main = p.pulled ? '腳離壘了！' : p.kind === 'drop' ? '球掉了！' : ms < 45 ? '差一點點…' : '誤判！';
   else if (p.pulled) main = '眼尖！腳離壘';
   else if (p.kind === 'drop') main = '看到漏接了！';
-  else main = ms < 25 ? '千鈞一髮！' : ms < 60 ? '毫釐之間！' : ms < 110 ? '看得一清二楚！' : '正確判決！';
+  else main = ms < 40 ? '千鈞一髮！' : ms < 60 ? '毫釐之間！' : ms < 110 ? '看得一清二楚！' : '正確判決！';
   $('bnMain').textContent = main;
-  $('bnPts').textContent = correct ? `+${fmt(pts)} 分` + (streak > 1 ? `　${streak} 連擊` : '') : (p.pulled ? '一壘手接球前腳已離開壘包' : p.kind === 'drop' ? '一壘手沒接穩，跑者安全上壘' : p.kind === 'tag' ? '觸殺：看手套碰到跑者和腳踩壘哪個先' : p.kind === 'jump' ? '跳接：要等一壘手的腳落回壘包' : '下一球扳回來！');
+  const why = { pulled: '一壘手接球前腳已離開壘包', drop: '一壘手沒接穩，跑者安全上壘', tag: '觸殺：看手套碰到跑者和腳踩壘哪個先', jump: '跳接：要等一壘手的腳落回壘包' }[p.kind]
+    || (free() ? (p.delta > 0 ? '「啪」在「咚」前面，球先到' : '「咚」在「啪」前面，腳先到') : '下一球扳回來！');
+  $('bnPts').textContent = correct && !free() ? `+${fmt(pts)} 分` + (streak > 1 ? `　${streak} 連擊` : '') : why;
   b.classList.add('show');
 }
 function hideBanner() { ui.banner.classList.remove('show'); clearTimeout(bannerTimer); }
@@ -1023,14 +1110,45 @@ function stopReplay() {
   $('replayTag').style.display = 'none';
   layoutInsets(false);
 }
-function showSummary() {
+/* what somebody's calls so far give away. log: [margin in ms (+ ball first), called, right call, kind], newest last */
+const BANDS = [25, 45, 70, 110], CLOSE = ['normal', 'tag', 'jump'], TRICK_NAME = { pulled: '腳離壘', drop: '漏接', jump: '跳接', tag: '觸殺' };
+function analyse(log) {
+  const close = log.filter(r => CLOSE.includes(r[3])), right = r => r[1] === r[2];
+  const bands = BANDS.map((from, i) => { const q = close.filter(r => Math.abs(r[0]) >= from && Math.abs(r[0]) < (BANDS[i + 1] || 1e9)); return { from, n: q.length, ok: q.filter(right).length }; });
+  // the smallest margin they still get right three times out of four, coming down from the wide ones
+  let sees = null; for (const q of [...bands].reverse()) { if (q.n < 3) continue; if (q.ok / q.n < 0.75) break; sees = q.from; }
+  // dropped balls and pulled feet are always SAFE, so only the plain races say which way somebody leans
+  const miss = close.filter(r => !right(r)), safe = miss.filter(r => r[1] === 'SAFE').length, out = miss.length - safe;
+  const lean = Math.max(safe, out) >= 3 && Math.max(safe, out) >= 2 * Math.min(safe, out) ? (safe > out ? 'SAFE' : 'OUT') : null;
+  const tricks = Object.keys(TRICK_NAME).map(k => { const q = log.filter(r => r[3] === k); return { k, n: q.length, ok: q.filter(right).length }; });
+  const weak = tricks.filter(q => q.n >= 3 && q.ok / q.n < 0.7).sort((a, b) => a.ok / a.n - b.ok / b.n)[0] || null;
+  return { n: log.length, bands, sees, lean, safe, out, weak };
+}
+function paintAnalysis() {
+  const a = analyse(load('fbu-log', [])), say = [];
+  $('smRead').classList.toggle('hidden', a.n < 8); if (a.n < 8) return;
+  if (a.lean) say.push(`你偏向判 ${a.lean}：${a.safe + a.out} 次看錯先後，有 ${Math.max(a.safe, a.out)} 次是把 ${a.lean === 'SAFE' ? 'OUT' : 'SAFE'} 判成 ${a.lean}。`);
+  else say.push('SAFE 和 OUT 沒有明顯偏向哪一邊。');
+  if (a.sees === BANDS[0]) say.push('連不到 45 毫秒的差距，你都看得出來。');
+  else if (a.sees) say.push(`差距 ${a.sees} 毫秒以上你大多判得對，再小就開始看錯。`);
+  if (a.weak) say.push(`最常上當的是${TRICK_NAME[a.weak.k]}，${a.weak.n} 次對 ${a.weak.ok} 次。`);
+  $('smSay').textContent = say.join('');
+  $('smBands').innerHTML = a.bands.map((q, i) => `<div><i style="--p:${q.n ? q.ok / q.n : 0}"></i><b>${q.n ? Math.round(q.ok / q.n * 100) + '%' : '—'}</b><label>${i < 3 ? `${q.from}–${BANDS[i + 1]}` : `${q.from}+`}</label></div>`).join('');
+  $('smRange').textContent = `最近 ${a.n} 球，依差距（毫秒）看判對的比例`;
+}
+function showSummary(again = false) {              // again: today's ten, looked at once more
   state = 'summary';
-  stopReplay();
+  stopReplay(); paintDrill();
   const ok = results.filter(r => r.correct).length;
   const rts = results.filter(r => !r.timeout).map(r => r.rt);
   const best = +store.get('fbu-best') || 0;
-  const isNew = score > best; if (isNew) store.set('fbu-best', String(score));
+  const isNew = !again && score > best; if (isNew) store.set('fbu-best', String(score));
+  if (!again) {
+    store.set('fbu-log', JSON.stringify([...load('fbu-log', []), ...results.filter(r => !r.timeout).map(r => [Math.round(r.delta * 1000), r.you, r.call, r.kind])].slice(-100)));
+    if (mode === 'daily') store.set('fbu-daily', JSON.stringify({ day, score, results }));
+  }
   const ranks = [[15000, '傳奇裁判'], [12000, '職棒一軍裁判'], [9000, '職棒二軍裁判'], [6000, '業餘聯盟裁判'], [3000, '社區球賽裁判'], [0, '見習裁判']];
+  $('smMode').textContent = mode === 'daily' ? `每日十球　${dayName(day)}` : '';
   $('smRank').textContent = ranks.find(r => score >= r[0])[1];
   $('smScore').textContent = fmt(score);
   $('smAcc').textContent = Math.round(ok / N * 100) + '%';
@@ -1038,12 +1156,21 @@ function showSummary() {
   $('smBest').textContent = fmt(Math.max(best, score));
   $('smNew').style.display = isNew ? 'block' : 'none';
   $('smGrid').innerHTML = results.map(r => `<span class="${r.correct ? 'ok' : r.timeout ? 'to' : 'ng'}">${r.call === 'OUT' ? 'O' : 'S'}</span>`).join('');
+  paintAnalysis(); paintTitle();
   $('summary').classList.remove('hidden'); $('app').classList.add('on-title'); resize();
   refreshStats();
 }
+const dayName = d => `${+d.slice(5, 7)} 月 ${+d.slice(8)} 日`;
+function paintTitle() {
+  const b = +store.get('fbu-best') || 0, d = dailyDone();
+  $('tBest').textContent = b ? `最佳紀錄 ${fmt(b)} 分` : '';
+  $('btnDaily').innerHTML = `每日十球<small>${d ? `今天 ${fmt(d.score)} 分` : '每天同一組題目'}</small>`;
+  $('btnDaily2').textContent = d ? '今天的十球' : '每日十球'; $('btnDaily2').classList.toggle('hidden', state === 'summary' && mode === 'daily');
+}
+const SITE = 'https://kevincheng840505.github.io/firstbase-umpire/';
 function shareText() {
   const ok = results.filter(r => r.correct).length;
-  return `⚾ SAFE or OUT 一壘審挑戰\n${results.map(r => (r.correct ? '🟩' : r.timeout ? '⬜' : '🟥')).join('')}\n${$('smRank').textContent}｜${fmt(score)} 分｜正確 ${ok}/${N}`;
+  return `⚾ SAFE or OUT ${mode === 'daily' ? `每日十球 ${dayName(day)}` : '一壘審挑戰'}\n${results.map(r => (r.correct ? '🟩' : r.timeout ? '⬜' : '🟥')).join('')}\n${$('smRank').textContent}｜${fmt(score)} 分｜正確 ${ok}/${N}\n${SITE}`;
 }
 let toastTimer = null;
 function toast(msg, ms = 1600) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms); }
@@ -1122,15 +1249,17 @@ function frame(now) {
     simT = play.tStart + Math.max(0, now - liveStart) / 1000;
     if (simT >= play.tFreeze) {
       simT = play.tFreeze; state = 'decide'; decideStart = now; setButtons(true);
-      ui.prompt.textContent = '你的判決是？';
+      ui.prompt.textContent = free() ? '你的判決是？不限時' : '你的判決是？';
     }
     update(simT); liveCam(simT);
   } else if (state === 'decide') {
-    const left = DECIDE - (now - decideStart) / 1000;
-    ui.timerBar.style.width = clamp(left / DECIDE, 0, 1) * 100 + '%';
-    ui.timerTxt.textContent = Math.max(0, left).toFixed(1) + ' 秒';
-    sayTime(Math.ceil(left));
-    if (left <= 0) decide(null);
+    if (!free()) {
+      const left = DECIDE - (now - decideStart) / 1000;
+      ui.timerBar.style.width = clamp(left / DECIDE, 0, 1) * 100 + '%';
+      ui.timerTxt.textContent = Math.max(0, left).toFixed(1) + ' 秒';
+      sayTime(Math.ceil(left));
+      if (left <= 0) decide(null);
+    }
     update(simT); liveCam(simT);
   } else if (state === 'result') {
     update(simT); liveCam(simT);
@@ -1144,7 +1273,7 @@ function frame(now) {
     } else if ((r.hold += dt) > 1.6) { r.t = r.a - 0.85; r.hold = 0; r.popped = r.thudded = false; $('insetA').classList.remove('hit'); $('insetB').classList.remove('hit'); }
     update(r.t);
   }
-  render();
+  moveMarks(); render();
 }
 function markInset(id, first) {
   const p = play, el = $(id); el.classList.add('hit');
@@ -1176,9 +1305,15 @@ function render() {
 }
 
 /* ---------------- input ---------------- */
-$('btnStart').onclick = startGame;
+$('btnStart').onclick = () => startGame();
 $('btnStart').disabled = false; $('btnStart').textContent = '開始挑戰';
-$('btnAgain').onclick = startGame;
+$('btnAgain').onclick = () => startGame();
+$('btnDaily').onclick = $('btnDaily2').onclick = startDaily;
+$('btnPractice').onclick = $('btnPractice2').onclick = () => startGame('practice');
+$('btnHome').onclick = goHome;
+$('btnDaily').disabled = $('btnPractice').disabled = false;
+$('btnDrillEnd').onclick = () => { if (!warm) return goHome(); store.set('fbu-warm', '1'); cancelScheduled(); warm = 0; state = 'title'; nextPlay(); };
+for (const b of $('drillKinds').children) b.onclick = () => { drill.kind = b.dataset.kind; if (state === 'result' || state === 'replay' || state === 'intro') nextPlay(); else paintDrill(); };
 ui.safe.onclick = () => decide('SAFE');
 ui.out.onclick = () => decide('OUT');
 $('btnNext').onclick = () => { if (state === 'result' || state === 'replay') nextPlay(); };
@@ -1221,9 +1356,10 @@ function pauseGame() {
   if (state !== 'live') return;
   cancelScheduled();                              // the sounds of the abandoned pitch, playing or still to come
   state = 'intro'; simT = play.tStart;
-  $('countdown').textContent = `第 ${results.length + 1} 球`; $('countdown').classList.add('show');
+  $('countdown').textContent = ballName(); $('countdown').classList.add('show');
 }
 function resumeGame() {
+  if (lost) return;                               // no picture yet: the restored context calls again
   const now = performance.now();
   lastFrame = now;
   if (state === 'intro') introUntil = now + 900;
@@ -1234,11 +1370,20 @@ function resumeGame() {
   else toast('剛剛離開了畫面，這一球重新開始', 2600);
 }
 
-const best = +store.get('fbu-best') || 0;
-if (best) $('tBest').textContent = `最佳紀錄 ${fmt(best)} 分`;
+paintTitle();
+/* The graphics driver can drop everything, most often on a phone that ran out of memory in the background. three.js uploads the models and
+ * pictures again by itself; the prefiltered reflections only ever lived on the card, so they are made again here. */
+canvas.addEventListener('webglcontextlost', e => {
+  e.preventDefault(); pauseGame(); lost = setTimeout(() => { $('lost').classList.remove('hidden'); }, 1500);
+});
+canvas.addEventListener('webglcontextrestored', () => {
+  clearTimeout(lost); lost = null; $('lost').classList.add('hidden'); park.relight(); resize(); if (!document.hidden) resumeGame();
+});
+let lost = null;
+$('btnLost').onclick = () => location.reload();
 
 // test hook (used by automated checks)
-window.__fbu = { info: () => renderer.info, get quality() { return quality; }, liveCam: t => liveCam(t), project: v => { cam.updateMatrixWorld(); return v.clone().project(cam); }, debugCam: v => { debugCam = v; }, debugT: v => { debugT = v; }, update: t => update(t), makePlay: (i, pl, k) => makePlay(i, pl, k), fig: () => fig, get ball() { return ball; }, get state() { return state; }, get play() { return play; }, get simT() { return simT; }, decide, nextPlay, startGame, get results() { return results; } };
+window.__fbu = { info: () => renderer.info, get quality() { return quality; }, liveCam: t => liveCam(t), project: v => { cam.updateMatrixWorld(); return v.clone().project(cam); }, debugCam: v => { debugCam = v; }, debugT: v => { debugT = v; }, update: t => update(t), makePlay: (i, pl, k, side) => makePlay(i, pl, k, side), analyse, startDaily, goHome, seeded, get free() { return free(); }, drill, shareText, fig: () => fig, get ball() { return ball; }, get state() { return state; }, get play() { return play; }, get simT() { return simT; }, decide, nextPlay, startGame, get results() { return results; } };
 
 resize();
 refreshStats();

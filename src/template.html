@@ -5,6 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0d1418">
 <title>一壘審挑戰 SAFE or OUT</title>
+<meta name="description" content="球先進手套，還是腳先踩到壘包？站上一壘審的位置，10 個關鍵球，每球 3 秒，由你判決。">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="SAFE or OUT">
+<meta property="og:title" content="SAFE or OUT 一壘審挑戰">
+<meta property="og:description" content="球先進手套，還是腳先踩到壘包？10 個關鍵球，每球 3 秒，由你判決。">
+<meta property="og:url" content="https://kevincheng840505.github.io/firstbase-umpire/">
+<meta property="og:image" content="https://kevincheng840505.github.io/firstbase-umpire/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="zh_TW">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23f3efe4'/%3E%3Cpath d='M7 4c5 6 5 18 0 24M25 4c-5 6-5 18 0 24' stroke='%23c8281e' stroke-width='2.4' fill='none' stroke-dasharray='2.4 2.4'/%3E%3C/svg%3E">
 <style>
 /*__CSS__*/
 </style>
@@ -14,7 +26,7 @@
   <div class="bug">
     <div class="bug-name"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13" fill="#f3efe4"/><path d="M8 6c4 5 4 15 0 20M24 6c-4 5-4 15 0 20" stroke="#c8281e" stroke-width="2" fill="none" stroke-dasharray="2 2.2"/></svg>一壘審</div>
     <div class="bug-cell"><label>分數</label><span id="stScore">0</span></div>
-    <div class="bug-cell"><label>球數</label><span id="stPlay">00<small>/10</small></span></div>
+    <div class="bug-cell count"><label>球數</label><span id="stPlay">00<small>/10</small></span></div>
     <div class="bug-cell"><label>正確率</label><span id="stAcc">0<small>%</small></span></div>
     <div class="pips" id="pips"></div>
   </div>
@@ -33,6 +45,8 @@
       <div class="banner-main" id="bnMain">毫釐之間！</div>
       <div class="banner-pts" id="bnPts">+1,021</div>
     </div>
+    <div class="mark a" id="markA"><span><b>啪</b>球進手套</span></div>
+    <div class="mark b" id="markB"><span><b>咚</b>跑者踩壘包</span></div>
     <div class="countdown" id="countdown" aria-live="polite"></div>
 
     <div class="overlay" id="title">
@@ -41,6 +55,10 @@
         <h2>一壘審挑戰</h2>
         <p class="t-sub">球先進手套，還是腳先踩到壘包？10 個一壘關鍵球，每球 3 秒，由你判決。</p>
         <button class="big-btn" id="btnStart">開始挑戰</button>
+        <div class="t-more">
+          <button class="ghost-btn" id="btnDaily" disabled>每日十球<small>每天同一組題目</small></button>
+          <button class="ghost-btn" id="btnPractice" disabled>練習<small>不限時，不計分</small></button>
+        </div>
         <div class="t-load" id="tLoad">球場載入中…</div>
         <button class="ghost-btn hidden" id="btnRetry">重新載入</button>
         <div class="t-best" id="tBest"></div>
@@ -49,21 +67,41 @@
 
     <div class="overlay hidden" id="summary">
       <div class="title-card">
-        <div class="sm-new" id="smNew">新紀錄！</div>
-        <div class="rank" id="smRank">職棒一軍裁判</div>
-        <div class="sm-score" id="smScore">0</div>
-        <div class="sm-grid" id="smGrid"></div>
-        <div class="sm-stats">
-          <div><label>正確率</label><b id="smAcc">0%</b></div>
-          <div><label>平均反應</label><b id="smRt">0.0 秒</b></div>
-          <div><label>最佳紀錄</label><b id="smBest">0</b></div>
+        <div>
+          <div class="sm-new" id="smNew">新紀錄！</div>
+          <div class="sm-mode" id="smMode"></div>
+          <div class="rank" id="smRank">職棒一軍裁判</div>
+          <div class="sm-score" id="smScore">0</div>
+          <div class="sm-grid" id="smGrid"></div>
+          <div class="sm-stats">
+            <div><label>正確率</label><b id="smAcc">0%</b></div>
+            <div><label>平均反應</label><b id="smRt">0.0 秒</b></div>
+            <div><label>最佳紀錄</label><b id="smBest">0</b></div>
+          </div>
         </div>
-        <button class="big-btn" id="btnAgain">再挑戰一次</button>
-        <button class="ghost-btn" id="btnShare">分享成績</button>
+        <div>
+          <div class="sm-read hidden" id="smRead">
+            <p id="smSay"></p>
+            <div class="bands" id="smBands"></div>
+            <small id="smRange"></small>
+          </div>
+          <button class="big-btn" id="btnAgain">再挑戰一次</button>
+          <button class="ghost-btn" id="btnShare">分享成績</button>
+          <div class="t-more row">
+            <button class="ghost-btn" id="btnDaily2">每日十球</button>
+            <button class="ghost-btn" id="btnPractice2">練習</button>
+            <button class="ghost-btn" id="btnHome">首頁</button>
+          </div>
+        </div>
       </div>
     </div>
   </section>
 
+  <div class="drill hidden" id="drill">
+    <span id="drillTxt" aria-live="polite"></span>
+    <button id="btnDrillEnd">結束練習</button>
+    <div class="chips" id="drillKinds"><button data-kind="" class="on">全部</button><button data-kind="normal">一般</button><button data-kind="pulled">腳離壘</button><button data-kind="drop">漏接</button><button data-kind="jump">跳接</button><button data-kind="tag">觸殺</button></div>
+  </div>
   <section class="panel">
     <div class="prompt"><span id="prompt">注意一壘</span><span id="timerTxt" aria-hidden="true"></span><span class="sr-only" id="timerLive" aria-live="assertive" aria-atomic="true"></span></div>
     <div class="timer"><div id="timerBar"></div></div>
@@ -85,7 +123,7 @@
     <div class="modal-card">
       <h2>怎麼判</h2>
       <p>你是站在場內的一壘審。擊球後你會跑進內野站位，畫面停住時有 <b>3 秒</b> 下判決。球比腳先到是 <b class="r">OUT</b>；腳先到，或同時到，是 <b class="g">SAFE</b>。</p>
-      <p>閉上眼也有線索：「啪」是球進手套，「咚」是腳踩壘包。越後面的球差距越小，也越看不到傳球的野手。</p>
+      <p>閉上眼也有線索：「啪」是球進手套，「咚」是腳踩壘包。越後面的球，你站的角度越看不到傳球，陷阱也越多。差距最小約 25 毫秒，那是人眼分得出先後的極限。</p>
       <h3>容易誤判的球</h3>
       <dl>
         <dt>腳離壘</dt><dd>一壘手接球前腳就離開壘包，球先到也是 <b class="g">SAFE</b>。</dd>
@@ -94,9 +132,12 @@
         <dt>觸殺</dt><dd>一壘手離壘接球，手套比腳先碰到就是 <b class="r">OUT</b>。</dd>
       </dl>
       <p>差距越小、判得越快，分數越高。連續答對還有加分。</p>
-      <p class="credits">球員模型：Microsoft Rocketbox（MIT）。打擊頭盔：“Baseball Helmet” by Microsoft，Sketchfab，CC BY 4.0。手套：“Baseball Glove” by Lead Black Tech，Sketchfab，CC BY 4.0（去除商標）。動作：Mixamo。觀眾：MakeHuman（CC0）。字型：Barlow Condensed、Noto Sans TC（OFL）。</p>
+      <p class="credits">球員模型：Microsoft Rocketbox（MIT）。打擊頭盔：“Baseball Helmet” by Microsoft，Sketchfab，CC BY 4.0。手套：“Baseball Glove” by Lead Black Tech，Sketchfab，CC BY 4.0（去除商標）。動作：Mixamo。觀眾：MakeHuman（CC0）。聲音：Freesound 上的 CC0 錄音（bmadore、keus92、craigsmith、HowardV、Joao_Janz）。字型：Barlow Condensed、Noto Sans TC（OFL）。</p>
       <button class="big-btn" id="btnHelpClose">知道了</button>
     </div>
+  </div>
+  <div class="modal hidden" id="lost">
+    <div class="modal-card"><h2>畫面中斷了</h2><p>手機或瀏覽器收回了繪圖記憶體。通常幾秒內會自己恢復，沒有的話請重新載入。</p><button class="big-btn" id="btnLost">重新載入</button></div>
   </div>
   <div class="toast" id="toast" role="status"></div>
 </div>
@@ -160,6 +201,16 @@
     }
     models.seats = await decode(window.__BIN.seats);
     for (var ready of images) await ready;
+    // phones: pictures at half size, a quarter of the graphics memory. The crowd keeps its size: its cut-out edges need the hidden pixels
+    if (window.matchMedia && matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900) {
+      var half = function (im) {
+        if (im.naturalWidth <= 512) return im;
+        var c = document.createElement('canvas'); c.width = im.naturalWidth / 2; c.height = im.naturalHeight / 2;
+        var g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, c.width, c.height); return c;
+      };
+      for (var n of ['ballparkTex', 'grass', 'clay', 'groundN']) models[n] = half(models[n]);
+      for (var m in models.team_tex) models.team_tex[m] = half(models.team_tex[m]);
+    }
     window.__MODELS = models; window.__GLB = window.__BIN = window.__IMG = null;
     window.__startGame();
     $('tLoad').textContent = '';
