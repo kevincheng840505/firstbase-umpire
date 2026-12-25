@@ -9,6 +9,7 @@ FONTS = [('Barlow Condensed', 700, 'normal', 'barlow-700'), ('Barlow Condensed',
 css = ''.join(f"@font-face{{font-family:'{n}';font-weight:{w};font-style:{st};src:url(data:font/woff2;base64,{base64.b64encode((root / f'assets/fonts/{f}.woff2').read_bytes()).decode()}) format('woff2')}}\n" for n, w, st, f in FONTS) + css
 game = (root / 'src/game.js').read_text(encoding='utf-8')
 park = (root / 'src/park.js').read_text(encoding='utf-8')
+bases = (root / 'src/bases.js').read_text(encoding='utf-8')
 three = (root / 'vendor/three.module.min.js').read_text(encoding='utf-8')
 
 # turn the ES module's trailing `export{a as B,...};` into `window.THREE={B:a,...}`
@@ -51,6 +52,6 @@ models += 'window.__IMG={' + ','.join([f'{k}:{webp(f"textures/{f}.webp")}' for k
 
 out = (tpl.replace('/*__CSS__*/', css).replace('/*__THREE__*/', three)
        .replace('/*__GLTF__*/', gltf.replace('</script', '<\\/script'))
-       .replace('/*__MODELS__*/', models).replace('/*__PARK__*/', park).replace('/*__GAME__*/', game))
+       .replace('/*__MODELS__*/', models).replace('/*__PARK__*/', park).replace('/*__BASES__*/', bases).replace('/*__GAME__*/', game))
 (root / 'index.html').write_text(out, encoding='utf-8')
 print('wrote index.html', len(out) // 1024, 'KB')
