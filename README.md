@@ -59,7 +59,7 @@ python3 tools/get_fonts.py              新增中文字後重抓字型
 - 球員：[Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox)（MIT），通用人物，不是任何真實球員的肖像。
 - 打擊頭盔："Baseball Helmet" by Microsoft（Sketchfab），[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。
 - 手套：["Baseball Glove"](https://sketchfab.com/3d-models/baseball-glove-35b2e174e07047f4a7d3442b5ed921c0) by [Lead Black Tech](https://sketchfab.com/drebond)，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。真手套的攝影測量掃描，去除廠牌標誌並縮成約 1 萬面（`tools/blender/build_scan_glove.py`）。
-- 跑步、傳球、投球、揮棒：Mixamo 動作捕捉。一壘手的伸展、跳接、觸殺是程式寫的姿勢。
+- 跑步、傳球、投球、揮棒：Mixamo 動作捕捉。一壘手的伸展、跳接、觸殺是手工逐格設定的關鍵姿勢（`src/game.js` 的 `F1`），以平滑曲線銜接。
 - 聲音：Freesound 上的 CC0 錄音：[691975](https://freesound.org/s/691975/) bmadore（球場、擊球、歡呼）、[432502](https://freesound.org/s/432502/) keus92（進手套）、[480423](https://freesound.org/s/480423/) craigsmith（踩土）、[264378](https://freesound.org/s/264378/) HowardV（噓聲）、[504290](https://freesound.org/s/504290/) Joao_Janz（滑步）。
 - 觀眾：MakeHuman（CC0）。字型：SIL Open Font License。
 

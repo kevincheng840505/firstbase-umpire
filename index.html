@@ -6938,13 +6938,13 @@ function footOnFloor(g) {                       // the leg's world matrices are 
   // a toe pointed down through the floor tips up about the ankle until it rests on it (never higher than flat);
   // a heel lifting off (push-off) is left alone
   const v = _fv.copy(T0).sub(H0), rise = floorAt(T0) - Math.max(H0.y, floorAt(H0)), L = v.length();
-  if (T0.y < floorAt(T0) && v.y < rise) {
+  if (g.plant || (T0.y < floorAt(T0) && v.y < rise)) {   // a planted foot lies flat
     const y1 = clamp(rise, -L * 0.99, L * 0.99), k = Math.sqrt(L * L - y1 * y1) / (Math.hypot(v.x, v.z) || 1e-6);
     turnBone(g.foot, v, _A.set(v.x * k, y1, v.z * k));
     posOf(g.toe, T0); posOf(g.heel, H0);
   }
   const dy = Math.max(floorAt(T0) - T0.y, floorAt(H0) - H0.y);
-  if (dy <= 0) return;
+  if (dy <= 0 && !(g.plant && dy > -0.2)) return;      // a planted foot is also let down onto the floor
   const footQ = quatOf(g.foot, _footQ);
   // two-bone IK: raise the ankle by dy, the knee stays in the leg's own bending plane
   const Hp = posOf(g.thigh, _Hp), K = posOf(g.calf, _K), A = posOf(g.foot, _A), A1 = _A1.copy(A); A1.y += dy;
@@ -7104,41 +7104,72 @@ function poseThrow(p, u) {
   p.hip.R.rotation.x = 0.45 * st; p.kn.R.rotation.x = 0.3;
   ground(p);
 }
-// first baseman stretch, s in [0,1]
-function poseStretch(p, s, low) {
+/* The first baseman's catches, keyed by hand in seconds from the catch. A row is a body at one instant; between rows every joint follows
+ * a smooth curve of its own, so the feet lead, the hips follow and the glove arrives last. What a row leaves out stays as in the row above.
+ * hL kL hR kR: thigh and knee, left and right. tx ty: trunk forward and turned (minus = glove shoulder first). hd: head.
+ * sL oL eL, sR oR eR: arm forward (minus), out to the side, elbow. wide: feet apart. pl: 1 while the left foot is planted. */
+const JOINTS = ['hL', 'kL', 'hR', 'kR', 'tx', 'ty', 'hd', 'sL', 'oL', 'eL', 'sR', 'oR', 'eR', 'wide', 'pl'];
+const SET = { hL: -0.45, kL: 0.8, hR: -0.35, kR: 0.7, tx: 0.35, ty: 0, hd: -0.25, sL: -1.45, oL: 0.15, eL: -0.5, sR: -0.9, oR: -0.15, eR: -1.1, wide: 0.08, pl: 1 };
+const track = rows => {
+  let last = {}; const keys = rows.map(([t, k]) => [t, last = { ...last, ...k }]), at = keys.map(k => k[0]);
+  const val = JOINTS.map(j => keys.map(k => k[1][j]));
+  const slope = val.map(v => v.map((_, i) => {           // no overshoot: flat at every turning point
+    if (!i || i === v.length - 1) return 0;
+    const a = (v[i] - v[i - 1]) / (at[i] - at[i - 1]), b = (v[i + 1] - v[i]) / (at[i + 1] - at[i]); return a * b <= 0 ? 0 : 2 * a * b / (a + b);
+  }));
+  return t => {
+    let i = 0; while (i < at.length - 2 && t > at[i + 1]) i++;
+    const h = at[i + 1] - at[i], u = clamp((t - at[i]) / h, 0, 1), u2 = u * u, u3 = u2 * u, out = {};
+    JOINTS.forEach((j, n) => { const v = val[n], m = slope[n]; out[j] = (2 * u3 - 3 * u2 + 1) * v[i] + (u3 - 2 * u2 + u) * h * m[i] + (3 * u2 - 2 * u3) * v[i + 1] + (u3 - u2) * h * m[i + 1]; });
+    return out;
+  };
+};
+const JUMP = 0.3, TAG_DT = 0.24;                 // jump: off the ground this long either side of the catch; tag: from the catch to the tag
+const F1 = {
+  stretch: track([
+    [-1.0, SET],
+    [-0.45, { hL: -0.6, kL: 1.05, hR: -0.45, kR: 0.95, tx: 0.42, sL: -1.25, eL: -0.8 }],                                                     // sinks into his legs
+    [-0.26, { hL: -1.15, kL: 1.2, hR: 0.1, kR: 0.45, tx: 0.34, ty: -0.1, sL: -1.3, eL: -0.75, sR: -0.4, eR: -0.9, pl: 0 }],                 // strides at the ball
+    [-0.09, { hL: -1.17, kL: 0.72, hR: 0.62, kR: 0.2, tx: 0.4, ty: -0.28, hd: -0.35, sL: -1.65, oL: 0.3, eL: -0.45, sR: 0.2, oR: -0.35, eR: -0.7, pl: 1 }],
+    [0, { hL: -1.2, kL: 0.68, hR: 0.83, kR: 0.12, tx: 0.52, ty: -0.48, hd: -0.42, sL: -1.98, oL: 0.48, eL: -0.08, sR: 0.6, oR: -0.5, eR: -0.5 }],
+    [0.13, { kL: 0.74, tx: 0.5, sL: -1.72, eL: -0.6 }],                                                                                    // the glove gives with the ball
+    [0.55, { hL: -1.0, kL: 0.75, hR: 0.65, kR: 0.18, tx: 0.32, ty: -0.25, hd: -0.2, sL: -1.55, oL: 0.3, eL: -0.9, sR: 0.1, oR: -0.3, eR: -0.7 }],
+    [1.1, { hL: -0.75, kL: 0.65, hR: 0.45, kR: 0.2, tx: 0.2, ty: -0.1, sL: -1.3, eL: -1.1 }]]),
+  low: track([
+    [-1.0, SET],
+    [-0.45, { hL: -0.75, kL: 1.3, hR: -0.6, kR: 1.2, tx: 0.55, sL: -1.1, eL: -0.6 }],
+    [-0.26, { hL: -1.25, kL: 1.3, hR: 0.1, kR: 0.6, tx: 0.6, ty: -0.1, hd: -0.4, sL: -1.1, eL: -0.6, sR: -0.3, eR: -0.8, pl: 0 }],
+    [-0.09, { hL: -1.3, kL: 0.85, hR: 0.72, kR: 0.22, tx: 0.8, ty: -0.25, sL: -1.3, oL: 0.25, eL: -0.35, sR: 0.3, oR: -0.4, eR: -0.6, pl: 1 }],
+    [0, { hL: -1.35, kL: 0.8, hR: 0.93, kR: 0.14, tx: 0.95, ty: -0.42, hd: -0.55, sL: -1.62, oL: 0.42, eL: -0.08, sR: 0.65, oR: -0.55 }],
+    [0.13, { sL: -1.5, eL: -0.5 }],
+    [0.6, { hL: -1.05, kL: 0.8, hR: 0.65, kR: 0.18, tx: 0.45, ty: -0.25, hd: -0.25, sL: -1.5, oL: 0.3, eL: -0.9, sR: 0.1, oR: -0.3, eR: -0.7 }],
+    [1.1, { hL: -0.75, kL: 0.65, hR: 0.45, kR: 0.2, tx: 0.2, ty: -0.1, sL: -1.3, eL: -1.1 }]]),
+  jump: track([
+    [-1.1, SET],
+    [-0.52, { hL: -0.95, kL: 1.55, hR: -0.9, kR: 1.5, tx: 0.62, hd: -0.6, sL: 0.2, eL: -0.5, sR: 0.45, oR: -0.25, eR: -0.5 }],               // loads up, arms back
+    [-JUMP, { hL: -0.02, kL: 0.06, hR: 0.05, kR: 0.06, tx: 0.04, hd: -0.35, sL: -2.0, oL: 0.15, eL: -0.6, sR: -1.3, eR: -0.7, pl: 0 }],      // leaves the ground at full length
+    [0, { hL: -0.55, kL: 0.95, hR: 0.22, kR: 0.7, tx: -0.1, ty: -0.28, hd: -0.45, sL: -2.95, oL: 0.12, eL: -0.05, sR: -0.5, oR: -0.75, eR: -0.75 }],
+    [0.2, { hL: -0.3, kL: 0.4, hR: -0.12, kR: 0.28, tx: 0.08, ty: -0.12, hd: -0.2, sL: -2.3, eL: -0.7, sR: -0.55, oR: -0.6 }],
+    [JUMP, { hL: -0.3, kL: 0.42, hR: -0.2, kR: 0.36, tx: 0.16, sL: -1.95, eL: -0.9, pl: 1 }],
+    [JUMP + 0.17, { hL: -0.85, kL: 1.4, hR: -0.75, kR: 1.3, tx: 0.52, ty: 0, hd: -0.3, sL: -1.35, eL: -1.1, sR: -0.6, oR: -0.4 }],          // takes the landing in his knees
+    [JUMP + 0.7, { hL: -0.35, kL: 0.6, hR: -0.3, kR: 0.55, tx: 0.25, sL: -1.2, eL: -1.2, sR: -0.7, oR: -0.2, eR: -0.9 }]]),
+  tag: track([
+    [-1.0, SET],
+    [-0.45, { hL: -0.55, kL: 1.0, hR: -0.45, kR: 0.9, sL: -1.3, eL: -0.7 }],
+    [-0.24, { hL: -0.85, kL: 1.05, hR: 0.05, kR: 0.4, tx: 0.3, ty: -0.15, sR: -0.5, pl: 0 }],
+    [0, { hL: -0.75, kL: 0.5, hR: 0.42, kR: 0.18, tx: 0.28, ty: -0.38, hd: -0.25, sL: -1.9, oL: 0.35, eL: -0.12, sR: 0.1, oR: -0.35, eR: -0.7, wide: 0.12, pl: 1 }],
+    [0.11, { hL: -0.8, kL: 1.25, hR: -0.1, kR: 0.65, tx: 0.42, ty: -0.2, sL: -1.5, oL: 0.25, eL: -0.85, sR: -0.5, eR: -1.0, pl: 0 }],       // brings it in as he spins
+    [TAG_DT, { hL: -0.8, kL: 1.08, hR: -0.6, kR: 0.98, tx: 0.62, ty: -0.3, hd: -0.3, sL: -1.42, oL: 0.22, eL: -0.1, sR: -0.75, oR: -0.3, eR: -1.0, wide: 0.24, pl: 1 }],
+    [TAG_DT + 0.16, { tx: 0.58, ty: -0.05, sL: -1.3, oL: 0.35, eL: -0.35 }],                                                                // the glove rides back with the runner
+    [TAG_DT + 0.6, { hL: -0.45, kL: 0.7, hR: -0.35, kR: 0.65, tx: 0.22, ty: 0, hd: -0.1, sL: -1.9, oL: 0.25, eL: -1.0, sR: -0.4, eR: -0.8 }]]),
+};
+function poseF1(p, clip, t) {
+  const k = F1[clip](t);
   reset(p);
-  p.hip.R.rotation.x = 0.55 * s; p.kn.R.rotation.x = 0.1;
-  p.hip.L.rotation.x = -0.2 - 0.65 * s; p.kn.L.rotation.x = 0.2 + 0.65 * s;
-  p.torso.rotation.x = 0.15 + (low ? 0.85 : 0.4) * s;
-  p.head.rotation.x = -0.3 * s;
-  p.sh.L.rotation.x = low ? -(0.8 + 0.1 * s) : -(1.2 + 0.35 * s); p.el.L.rotation.x = -0.2;
-  p.sh.R.rotation.x = 0.35 * s; p.el.R.rotation.x = -0.6;
-  ground(p);
-}
-// first baseman leaping for a high throw: k < 0 gathers for the jump, k in (0, 1] is airborne, glove overhead
-function poseJump(p, k) {
-  reset(p);
-  if (k < 0) {
-    const a = -k;
-    for (const s of ['L', 'R']) { p.hip[s].rotation.x = -0.55 * a; p.kn[s].rotation.x = 1.0 * a; }
-    p.torso.rotation.x = 0.35 * a; p.head.rotation.x = -0.2 * a;
-    p.sh.L.rotation.x = -0.9 - 0.4 * a; p.el.L.rotation.x = -0.3; p.sh.R.rotation.x = 0.3 * a; p.el.R.rotation.x = -0.4;
-  } else {
-    p.hip.L.rotation.x = -0.35 * k; p.kn.L.rotation.x = 0.75 * k; p.hip.R.rotation.x = 0.05; p.kn.R.rotation.x = 0.35 * k;
-    p.torso.rotation.x = -0.1 * k; p.head.rotation.x = -0.4 * k;
-    p.sh.L.rotation.x = -1.3 - 1.55 * k; p.sh.L.rotation.z = 0.1 + 0.12 * k; p.el.L.rotation.x = -0.15;
-    p.sh.R.rotation.x = -0.8 - 1.1 * k; p.el.R.rotation.x = -0.6;
-  }
-  ground(p);
-}
-// first baseman tagging the runner: u = 0 just caught the ball, 1 = glove swept down onto the runner
-function poseTag(p, u) {
-  reset(p);
-  for (const s of ['L', 'R']) { p.hip[s].rotation.x = -0.3 - 0.4 * u; p.kn[s].rotation.x = 0.4 + 0.55 * u; }
-  p.hip.L.rotation.z = 0.22; p.hip.R.rotation.z = -0.22;
-  p.torso.rotation.x = 0.3 + 0.5 * u; p.head.rotation.x = -0.2 - 0.35 * u;
-  p.sh.L.rotation.x = -(1.35 - 0.3 * u); p.el.L.rotation.x = -0.25;
-  p.sh.R.rotation.x = -(1.1 - 0.25 * u); p.el.R.rotation.x = -0.9;
+  p.hip.L.rotation.set(k.hL, 0, k.wide); p.hip.R.rotation.set(k.hR, 0, -k.wide); p.kn.L.rotation.x = k.kL; p.kn.R.rotation.x = k.kR;
+  p.torso.rotation.set(k.tx, k.ty, 0); p.head.rotation.set(k.hd, -k.ty * 0.8, 0);
+  p.sh.L.rotation.set(k.sL, 0, k.oL); p.el.L.rotation.x = k.eL; p.sh.R.rotation.set(k.sR, 0, k.oR); p.el.R.rotation.x = k.eR;
+  if (p.rbLeg) p.rbLeg.L.plant = k.pl > 0.9;
   ground(p);
 }
 // batter: his stance, then the swing; u = seconds after contact. The bat lies in both hands, the thumbs (a hand joint's +z) up the handle
@@ -7200,7 +7231,7 @@ const THROWERS = {
 
 // runner's stride phase when his left foot lands on the bag: the foot is under him and flat, not a heel strike in the air
 const PHI_C = 2 * Math.PI;
-const TAG_MIN = 0.04, JUMP = 0.3, TAG_DT = 0.24;            // jump: catch at the top, foot back on the bag JUMP later; tag: swipe time
+const TAG_MIN = 0.04;
 const rot = (v, a) => V(v.x * Math.cos(a) + v.z * Math.sin(a), 0, -v.x * Math.sin(a) + v.z * Math.cos(a));
 // Under about 25 ms nobody can tell which came first, so no play is ever closer than that. The later balls are hard because of
 // where the umpire stands and because more of them are trick plays.
@@ -7250,9 +7281,11 @@ function makePlay(i, pulledLeft, force, side) {      // force: the kind of play;
     const sTag = p.delta > 0 ? p.D - p.v * p.delta : p.D + Math.min(-p.delta, p.rStop) * (p.v - 2.75 * Math.min(-p.delta, p.rStop));
     p.contact = p.S.clone().addScaledVector(RUN, sTag).addScaledVector(u2, 0.22);
     tagSpot(p, F);
-    p.f1Ready = p.tagRoot.clone(); p.hReady = p.hCatch;
+    poseF1(F, 'tag', -2); place(F, V(0, 0, 0), p.hCatch);
+    p.f1Ready = p.tagToe.clone().sub(flat(wpos(F.tip.R))); p.hReady = p.hCatch;
   } else {
-    poseStretch(F, 0, p.low); place(F, V(0, 0, 0), p.hT);
+    p.clip = kind === 'jump' ? 'jump' : p.low ? 'low' : 'stretch';
+    poseF1(F, p.clip, -2); place(F, V(0, 0, 0), p.hT);
     p.f1Ready = p.anchor0.clone().sub(flat(wpos(F.tip.R))); p.hReady = p.hT;
   }
   // timeline (t=0 is the throw release); tK is the moment that decides the play
@@ -7264,7 +7297,7 @@ function makePlay(i, pulledLeft, force, side) {      // force: the kind of play;
     p.tHit = p.tS - 0.25; p.tPitch = p.tHit - 0.42; p.tStart = p.tPitch - 1.2;
   };
   p.tRel = 0; p.tField = -0.52;
-  poseStretch(F, 1, p.low); place(F, V(0, 0, 0), p.hT);
+  poseF1(F, p.clip || 'tag', 0); place(F, V(0, 0, 0), p.hT);
   const roughGlove = wpos(F.glove);
   p.tB = th.field.clone().setY(1.7).distanceTo(BAG.clone().add(roughGlove).setY(roughGlove.y)) / p.throwV;
   retime();
@@ -7293,7 +7326,7 @@ function tagSpot(p, F) {
   const offBag = root => Math.min(...['L', 'R'].map(k => {
     const d = flat(wpos(F.tip[k])).add(root).sub(BAG); return Math.hypot(Math.max(0, Math.abs(d.dot(uH)) - 0.19), Math.max(0, Math.abs(d.dot(u2)) - 0.19));
   }));
-  const tagFrom = h => { poseTag(F, 1); place(F, V(0, 0, 0), h); return p.contact.clone().sub(flat(wpos(F.glove))); };
+  const tagFrom = h => { poseF1(F, 'tag', TAG_DT); place(F, V(0, 0, 0), h); return p.contact.clone().sub(flat(wpos(F.glove))); };
   let best = null;
   for (let a = 0; a <= 180; a += 5) for (const s of a ? [-1, 1] : [1]) {
     const h = h0 + s * a * Math.PI / 180, root = tagFrom(h), clear = offBag(root);
@@ -7301,11 +7334,14 @@ function tagSpot(p, F) {
     if (!best || clear > best.clear) best = { clear, h, root };
     if (a > 150 || fairSide(root) < 0.15 || clear <= 0.25) continue;
     const hc = heading(flat(p.th.field.clone().sub(root)));
-    poseStretch(F, 0.6, false); place(F, V(0, 0, 0), hc);
-    if (offBag(root) > 0.25) { Object.assign(p, { hTag: h, tagRoot: root, hCatch: hc }); return; }
+    const toe = flat(wpos(F.tip.R)).add(root);                  // he spins on this foot, so the catch is made from the same spot
+    poseF1(F, 'tag', 0); place(F, V(0, 0, 0), hc);
+    const from = toe.clone().sub(flat(wpos(F.tip.R)));
+    if (offBag(from) > 0.2) { Object.assign(p, { hTag: h, tagRoot: root, tagToe: toe, hCatch: hc }); return; }
   }
   const root = best ? best.root : tagFrom(h0);
-  Object.assign(p, { hTag: best ? best.h : h0, tagRoot: root, hCatch: heading(flat(p.th.field.clone().sub(root))) });
+  if (best) tagFrom(best.h);
+  Object.assign(p, { hTag: best ? best.h : h0, tagRoot: root, tagToe: flat(wpos(F.tip.R)).add(root), hCatch: heading(flat(p.th.field.clone().sub(root))) });
 }
 // first-base umpire: starts in foul ground behind the bag, then on the ground ball runs into the infield to
 // set up for the throw. Easy plays: angled so the throw comes toward him. Hard plays: square to the throw,
@@ -7350,7 +7386,7 @@ function umpireSpots(p) {
 const LEAN_AXIS = new T.Vector3().crossVectors(V(0, 1, 0), FOUL);
 function lean(R, p, k) {
   if (k <= 0) return;
-  R.root.quaternion.premultiply(_q.setFromAxisAngle(LEAN_AXIS, (p.kind === 'jump' ? 11 : 4) * k * Math.PI / 180)); syncRb(R);
+  R.root.quaternion.premultiply(_q.setFromAxisAngle(LEAN_AXIS, (p.kind === 'jump' ? 15 : 4) * k * Math.PI / 180)); syncRb(R);
 }
 function runnerDist(p, t) {
   const tau = t - p.tS;
@@ -7415,37 +7451,22 @@ function update(t) {
       const u = (t - tg) / (tg1 - tg), d = p.f1Start.distanceTo(p.f1Ready);
       poseRun(F, d * ease(u) / 1.4 * Math.PI, 0.8);
       place(F, p.f1Start.clone().lerp(p.f1Ready, ease(u)), lerp(heading(p.f1Ready.clone().sub(p.f1Start)), p.hReady, ease((u - 0.6) / 0.4)));
-    } else if (p.kind === 'tag') {
-      if (t < p.tB) { poseStretch(F, 0.6 * ease((t - (p.tB - 0.45)) / 0.45), false); place(F, p.tagRoot, p.hCatch); }
-      else {
-        const u = ease((t - p.tB) / TAG_DT) - 0.4 * ease((t - p.tK - 0.35) / 0.5);
-        poseTag(F, u);
-        place(F, p.tagRoot, p.hCatch + angDiff(p.hCatch, p.hTag) * ease((t - p.tB) / TAG_DT));
-      }
-    } else if (p.kind === 'jump') {
-      const t0 = p.tB - JUMP; let y = 0;
-      if (t < t0 - 0.28) poseStretch(F, 0, false);
-      else if (t < t0) poseJump(F, -ease((t - (t0 - 0.28)) / 0.28));
-      else if (t < p.tK) { const u = (t - p.tB) / JUMP; y = 0.5 * (1 - u * u); poseJump(F, 1 - 0.3 * Math.abs(u)); }
-      else poseJump(F, -0.6 * (1 - ease((t - p.tK) / 0.45)));
-      place(F, V(0, 0, 0), p.hT);
-      const toe = flat(wpos(F.tip.R));
-      F.root.position.copy(p.anchor0).addScaledVector(u2, 0.13).sub(toe);
-      F.root.position.y = y; syncRb(F);
     } else {
-      let s;
-      if (t < p.tB - 0.45) s = 0;
-      else if (t < p.tB) s = ease((t - (p.tB - 0.45)) / 0.45);
-      else s = 1 - 0.35 * ease((t - p.tB - 0.6) / 0.6);
-      poseStretch(F, s, p.low);
-      if (p.kind === 'drop' && t > p.tB) {          // the ball is loose: he looks down for it
-        const k = ease((t - p.tB - 0.08) / 0.3);
+      const s = t - p.tB, tag = p.kind === 'tag', air = p.kind === 'jump' && Math.abs(s) < JUMP;
+      poseF1(F, p.clip || 'tag', s);
+      if (p.kind === 'drop' && s > 0) {             // the ball is loose: he looks down for it
+        const k = ease((s - 0.08) / 0.3);
         F.head.rotation.x += 0.6 * k; F.torso.rotation.x += 0.3 * k; F.sh.L.rotation.x += 0.5 * k;
       }
-      const anchor = p.pulled ? p.anchor0.clone().lerp(p.anchor1, ease((t - p.tP) / 0.1)) : p.anchor0;
-      place(F, V(0, 0, 0), p.hT);
-      const toe = flat(wpos(F.tip.R));
+      place(F, V(0, 0, 0), tag ? p.hCatch + angDiff(p.hCatch, p.hTag) * ease(s / TAG_DT) : p.hT);
+      // one foot stays where it is: on the bag, or for a tag on the dirt beside it
+      const anchor = tag ? p.tagToe : p.pulled ? p.anchor0.clone().lerp(p.anchor1, ease((t - p.tP) / 0.1)) : p.kind === 'jump' ? p.anchor0.clone().addScaledVector(u2, 0.13) : p.anchor0;
+      const hip = F.pelvis.position.y, toe = flat(wpos(F.tip.R));
       F.root.position.copy(anchor).sub(toe);
+      if (air) {                                    // his hips fly the arc, the legs tuck up under them
+        poseF1(F, 'jump', -JUMP); const h0 = F.pelvis.position.y; poseF1(F, 'jump', JUMP); const h1 = F.pelvis.position.y;
+        poseF1(F, 'jump', s); F.root.position.y = Math.max(0, lerp(h0, h1, (s + JUMP) / (2 * JUMP)) + G / 2 * (JUMP * JUMP - s * s) - hip);
+      }
       if (p.pulled && t > p.tP && t < p.tP + 0.12) F.root.position.y = Math.sin((t - p.tP) / 0.12 * Math.PI) * 0.06;
       syncRb(F);
     }
