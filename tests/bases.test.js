@@ -26,7 +26,8 @@ describe('second, third and home', () => {
         const p = F.newPlay(b, 6, true, kind); F.update(p.tR); const heel = at(F.fig().R.rbSole[p.lead === 'L' ? 2 : 3]);
         if (kind === 'block' || kind === 'miss') assert.ok(offBag(b, heel) > 0.3, `${kind} ${offBag(b, heel)}`);
         else assert.ok(offBag(b, heel) < 0.23, `${kind} ${offBag(b, heel)}`);
-        assert.ok(heel[1] > -0.02 && heel[1] < 0.2, `heel at ${heel[1]}`);
+        if (kind === 'block') assert.ok(heel[1] > -0.02 && heel[1] < 0.2, `heel at ${heel[1]}`);
+        else assert.ok(Math.abs(heel[1] - (kind === 'miss' ? 0 : F.bagHeight(b))) < 0.015, `${kind}: heel at ${heel[1]}, not on the bag`);
         if (kind === 'over') { F.update(p.tK); assert.ok(offBag(b, at(F.fig().R.rbSole[p.lead === 'L' ? 2 : 3])) > 0.4, 'off the bag when he is tagged'); }
       }
     });

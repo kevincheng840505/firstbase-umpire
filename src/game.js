@@ -206,6 +206,7 @@ function turnBone(b, from, to) {               // rotate bone b about its own jo
 }
 const _T0 = new T.Vector3(), _H0 = new T.Vector3(), _fv = new T.Vector3(), _Hp = new T.Vector3(), _K = new T.Vector3(), _A = new T.Vector3(), _A1 = new T.Vector3(),
   _d = new T.Vector3(), _e = new T.Vector3(), _K1 = new T.Vector3(), _footQ = new T.Quaternion();
+const freeFeet = f => { if (f.rbLeg) { f.rbLeg.L.plant = false; f.rbLeg.L.rest = f.rbLeg.R.rest = 0; } };
 function footOnFloor(g) {                       // the leg's world matrices are up to date here, and turnBone keeps them so
   const T0 = posOf(g.toe, _T0), H0 = posOf(g.heel, _H0);
   // a toe pointed down through the floor tips up about the ankle until it rests on it (never higher than flat);
@@ -216,8 +217,9 @@ function footOnFloor(g) {                       // the leg's world matrices are 
     turnBone(g.foot, v, _A.set(v.x * k, y1, v.z * k));
     posOf(g.toe, T0); posOf(g.heel, H0);
   }
-  const dy = Math.max(floorAt(T0) - T0.y, floorAt(H0) - H0.y);
-  if (dy <= 0 && !(g.plant && dy > -0.2)) return;      // a planted foot is also let down onto the floor
+  let dy = Math.max(floorAt(T0) - T0.y, floorAt(H0) - H0.y);
+  if (g.rest > 0) dy = Math.max(dy, (g.restY - H0.y) * g.rest);      // a sliding heel comes down to a given height, toes up
+  else if (dy <= 0 && !(g.plant && dy > -0.2)) return;               // a planted foot is also let down onto the floor
   const footQ = quatOf(g.foot, _footQ);
   // two-bone IK: raise the ankle by dy, the knee stays in the leg's own bending plane
   const Hp = posOf(g.thigh, _Hp), K = posOf(g.calf, _K), A = posOf(g.foot, _A), A1 = _A1.copy(A); A1.y += dy;
@@ -538,7 +540,7 @@ const TRICKS = [['drop', 2], ['jump', 3], ['tag', 4], ['pulled', 4]];   // and t
 const gap = diff => rand(lerp(0.07, MIN_GAP, diff), lerp(0.2, 0.08, diff));
 function makePlay(i, pulledLeft, force, side) {      // force: the kind of play; side: 1 the ball first, -1 the foot first
   const diff = i / 9;
-  setFloor(BAG, 0.19, BAG_H); parked = false; for (const f of Object.values(fig)) { f.root.visible = true; if (f.rbLeg) f.rbLeg.L.plant = false; }
+  setFloor(BAG, 0.19, BAG_H); parked = false; for (const f of Object.values(fig)) { f.root.visible = true; freeFeet(f); }
   let mag = gap(diff), sign = rng() < 0.5 ? 1 : -1;
   // situations: a clean catch, the foot pulled off the bag, a dropped ball, a leap for a high throw, a swipe tag
   const may = TRICKS.filter(([k, from]) => i >= from && (k !== 'pulled' || pulledLeft));
@@ -905,8 +907,8 @@ function titleCam(dt) {
 const bases = window.__buildBases({
   V, clamp, lerp, ease, rand, pick, chance: k => rng() < k, heading, flat, angDiff, fig, track, SET, F1, poseKeys, poseRun, poseReady, poseStand, poseField, poseThrow, poseCrouch, motion, clipOf: CLIP,
   place, syncRb, reset, ground, wpos, turnBone, ball, ghosts, dust, SPOT, HOME, B1, B2, B3, G, BALL_R, HIT_PT, cam, camA, camB, setFov, setFloor, grounder, gap,
-  armOf: p => ({ upper: p.rb.bones[RB_MAP[3][1]], fore: p.rb.bones[RB_MAP[4][1]] }), leg: (p, s) => p.rbLeg[s], heel: (p, s) => p.rbSole[s === 'L' ? 2 : 3],
-  show: p => { play = p; if (!parked) { parked = true; parkExtras(); } fig.U.root.visible = p.base !== 'home'; for (const f of Object.values(fig)) if (f.rbLeg) f.rbLeg.L.plant = false; },
+  armOf: p => ({ upper: p.rb.bones[RB_MAP[3][1]], fore: p.rb.bones[RB_MAP[4][1]] }), leg: (p, s) => p.rbLeg[s], freeFeet: f => freeFeet(f), heel: (p, s) => p.rbSole[s === 'L' ? 2 : 3],
+  show: p => { play = p; if (!parked) { parked = true; parkExtras(); } fig.U.root.visible = p.base !== 'home'; for (const f of Object.values(fig)) freeFeet(f); },
 });
 const NAMES = { '1b': '一壘', '2b': '二壘', '3b': '三壘', home: '本壘', mix: '混合' };
 const KINDS = { '1b': [['normal', '一般'], ['pulled', '腳離壘'], ['drop', '漏接'], ['jump', '跳接'], ['tag', '觸殺']], ...bases.KINDS, mix: [] };
@@ -1472,7 +1474,7 @@ let lost = null;
 $('btnLost').onclick = () => location.reload();
 
 // test hook (used by automated checks)
-window.__fbu = { info: () => renderer.info, get quality() { return quality; }, liveCam: t => liveCam(t), project: v => { cam.updateMatrixWorld(); return v.clone().project(cam); }, debugCam: v => { debugCam = v; }, debugT: v => { debugT = v; }, update: t => update(t), makePlay: (i, pl, k, side) => makePlay(i, pl, k, side), newPlay, setBase, analyse, startDaily, goHome, seeded, get free() { return free(); }, drill, shareText, fig: () => fig, get ball() { return ball; }, get state() { return state; }, get play() { return play; }, get simT() { return simT; }, decide, nextPlay, startGame, get results() { return results; } };
+window.__fbu = { info: () => renderer.info, get quality() { return quality; }, liveCam: t => liveCam(t), project: v => { cam.updateMatrixWorld(); return v.clone().project(cam); }, debugCam: v => { debugCam = v; }, debugT: v => { debugT = v; }, update: t => update(t), makePlay: (i, pl, k, side) => makePlay(i, pl, k, side), newPlay, setBase, bagHeight: b => bases.BASE[b].h, analyse, startDaily, goHome, seeded, get free() { return free(); }, drill, shareText, fig: () => fig, get ball() { return ball; }, get state() { return state; }, get play() { return play; }, get simT() { return simT; }, decide, nextPlay, startGame, get results() { return results; } };
 
 resize();
 refreshStats();
