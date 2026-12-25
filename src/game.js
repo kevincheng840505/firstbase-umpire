@@ -997,12 +997,15 @@ const HINT = { '': '看壘包，聽「啪」和「咚」哪個先', normal: '眼
 function paintDrill() {
   const on = free() && state !== 'title';
   $('app').classList.toggle('free-play', on);
-  $('drill').classList.toggle('hidden', !on); if (!on) { setMarks(false); return; }
+  $('drill').classList.toggle('hidden', !on); if (!on) { setMarks(false); fitStage(); return; }
   $('drillTxt').textContent = warm ? '暖身球不計分' : drill.n ? `練習 ${drill.n} 球，對 ${drill.ok} 球` : '不限時，不計分';
   $('drillKinds').classList.toggle('hidden', warm > 0);
   for (const b of $('drillKinds').children) b.classList.toggle('on', b.dataset.kind === drill.kind);
   $('btnDrillEnd').textContent = warm ? '跳過暖身' : '結束練習';
+  fitStage();
 }
+// on a phone held upright the bar takes its height from the picture
+function fitStage() { if (stage.clientHeight !== H || stage.clientWidth !== W) resize(); }
 const MARKS = [['markA', () => wpos(fig.F1B.glove)], ['markB', () => BAG.clone().setY(BAG_H)]];
 function setMarks(on) { for (const [id] of MARKS) $(id).classList.toggle('show', on); }
 function moveMarks() {
