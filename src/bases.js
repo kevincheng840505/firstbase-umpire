@@ -46,20 +46,26 @@ const KINDS = { '2b': [['normal', '一般'], ['drop', '掉球'], ['empty', '空�
 const TAG = 0.3, SLIDE = 0.46;                    // from the catch to the tag; from leaving his feet to the bag
 // feet first, right leg out, left leg folded under; seconds from the foot meeting the bag. px: the hips tip back, y: their height
 const SLIDING = track([
-  [-SLIDE, { ...SET, hL: -0.5, kL: 0.9, hR: -0.9, kR: 0.7, tx: 0.1, hd: 0, sL: -0.6, oL: 0.5, eL: -0.8, sR: -0.6, oR: -0.5, eR: -0.8, px: -0.1, y: 0.8, wide: 0.1, fold: 0, pl: 0 }],
-  [-0.3, { hL: -0.75, kL: 1.7, hR: -1.0, kR: 0.4, tx: 0.15, hd: 0.15, sL: -0.9, oL: 0.8, sR: -0.8, oR: -0.9, px: -0.45, y: 0.5, fold: 0.5 }],
-  [-0.16, { hL: -0.75, kL: 2.0, hR: -0.76, kR: 0.18, tx: 0.2, hd: 0.3, sL: -0.7, oL: 1.1, sR: -0.35, oR: -0.3, eR: -1.4, px: -0.8, y: 0.28, fold: 1.05 }],
-  [0, { hL: -0.74, kL: 2.0, hR: -0.66, kR: 0.08, tx: 0.24, hd: 0.36, sL: -0.5, oL: 1.15, eL: -0.6, sR: -0.15, oR: -0.2, eR: -1.7, px: -0.95, y: 0.15, fold: 1.3 }],
-  [0.1, { hR: -0.8, kR: 0.5, tx: 0.34, y: 0.15 }],
-  [0.6, { hL: -0.9, hR: -1.0, kR: 0.55, tx: 0.5, hd: 0.1, px: -0.75, sL: -0.2, oL: 0.8 }]], ['px', 'y', 'fold']);
+  [-SLIDE, { ...SET, hL: -0.5, kL: 0.9, hR: -0.9, kR: 0.7, tx: 0.1, hd: 0, sL: -0.6, oL: 0.5, eL: -0.8, sR: -0.6, oR: -0.5, eR: -0.8, px: -0.1, y: 0.8, wide: 0.1, fold: 0, pl: 0, grip: 0.8 }],
+  [-0.36, { hL: -0.62, kL: 1.3, hR: -0.98, kR: 0.55, tx: 0.18, hd: 0.1, sL: -0.2, oL: 0.75, eL: -0.5, sR: -1.0, oR: -0.7, eR: -0.9, px: -0.3, y: 0.62, fold: 0.25, grip: 0.6 }],       // sits back, the near hand goes down behind him
+  [-0.24, { hL: -0.75, kL: 1.75, hR: -0.95, kR: 0.34, tx: 0.1, hd: 0.25, sL: -0.1, oL: 0.9, eL: -0.3, sR: -1.5, oR: -0.8, eR: -1.0, px: -0.7, y: 0.36, fold: 0.8, grip: 0.3 }],        // hip and folded shin take the dirt
+  [-0.12, { hL: -0.75, kL: 2.0, hR: -0.76, kR: 0.2, tx: 0.02, hd: 0.4, sL: -0.9, oL: 1.0, eL: -0.9, sR: -1.9, oR: -0.6, eR: -1.0, px: -0.98, y: 0.2, fold: 1.15, grip: 0.2 }],          // lies back, both hands come up off the ground
+  [0, { hL: -0.74, kL: 2.0, hR: -0.66, kR: 0.1, tx: -0.04, hd: 0.5, sL: -1.5, oL: 0.9, eL: -1.1, sR: -2.0, oR: -0.5, eR: -1.05, px: -1.08, y: 0.15, fold: 1.3 }],
+  [0.09, { hR: -0.78, kR: 0.42, tx: 0.1, hd: 0.42, sL: -1.3, sR: -1.7, y: 0.15 }],                                                                                                   // the knee gives against the bag
+  [0.26, { hR: -0.95, kR: 0.6, tx: 0.42, hd: 0.2, sL: -0.7, oL: 0.8, eL: -0.7, sR: -1.0, oR: -0.6, eR: -0.8, px: -0.9 }],                                                              // his weight carries him up over the bag
+  [0.5, { hL: -0.9, hR: -1.0, kR: 0.58, tx: 0.62, hd: -0.05, sL: -0.25, oL: 0.75, eL: -0.35, sR: -0.55, oR: -0.45, eR: -0.6, px: -0.78, grip: 0.3 }],
+  [0.9, { tx: 0.56, hd: -0.3, sL: -0.2, oL: 0.7, eL: -0.3, sR: -0.5, eR: -0.7, px: -0.74 }]], ['px', 'y', 'fold', 'grip']);                                                            // sits there, looks up for the call
 const LOWTAG = track([
-  [-1.0, { ...SET, wide: 0.22 }],
-  [-0.35, { hL: -0.6, kL: 1.05, hR: -0.6, kR: 1.05, tx: 0.4, sL: -1.35, eL: -0.7, sR: -1.1, eR: -0.9 }],
-  [0, { hL: -0.62, kL: 1.05, hR: -0.6, kR: 1.02, tx: 0.42, hd: -0.35, sL: -1.7, oL: 0.05, eL: -0.35, sR: -1.25, oR: 0, eR: -0.9 }],
-  [0.14, { hL: -1.05, kL: 1.7, hR: -1.0, kR: 1.65, tx: 0.78, hd: -0.3, sL: -1.25, eL: -0.45, sR: -0.7, oR: -0.25, eR: -0.7 }],
-  [TAG, { hL: -1.5, kL: 2.4, hR: -1.4, kR: 2.3, tx: 1.08, hd: -0.5, sL: -1.05, oL: 0.05, eL: -0.15, sR: -0.3, oR: -0.45, eR: -0.8, wide: 0.28 }],
-  [TAG + 0.4, {}],
-  [TAG + 0.95, { hL: -0.7, kL: 1.15, hR: -0.65, kR: 1.1, tx: 0.35, hd: -0.2, sL: -1.9, eL: -0.9, sR: -0.5 }]]);
+  [-1.0, { ...SET, hL: -0.7, kL: 1.25, hR: -0.65, kR: 1.2, tx: 0.45, sL: -1.2, eL: -1.0, sR: -1.0, eR: -1.2, wide: 0.24 }],
+  [-0.5, { hL: -0.78, kL: 1.35, hR: -0.72, kR: 1.3, tx: 0.48, sL: -1.3, eL: -0.85, sR: -1.05, eR: -1.0 }],
+  [-0.2, { hL: -0.72, kL: 1.25, hR: -0.7, kR: 1.22, tx: 0.4, ty: -0.08, sL: -1.5, oL: 0.05, eL: -0.6, sR: -1.15, eR: -0.95 }],                                 // the glove goes out to the ball
+  [0, { hL: -0.7, kL: 1.2, hR: -0.68, kR: 1.17, tx: 0.42, ty: -0.12, hd: -0.35, sL: -1.7, oL: 0.05, eL: -0.35, sR: -1.25, oR: 0, eR: -0.9 }],
+  [0.07, { tx: 0.5, ty: 0, sL: -1.5, eL: -0.6, sR: -1.0 }],                                                                                                  // gives with it and is already going down
+  [0.16, { hL: -1.1, kL: 1.8, hR: -1.0, kR: 1.65, tx: 0.82, ty: 0.1, hd: -0.3, sL: -1.2, eL: -0.45, sR: -0.6, oR: -0.3, eR: -0.7 }],
+  [TAG, { hL: -1.5, kL: 2.4, hR: -1.4, kR: 2.3, tx: 1.08, ty: 0.16, hd: -0.5, sL: -1.05, oL: 0.05, eL: -0.15, sR: -0.3, oR: -0.5, eR: -0.8, wide: 0.28 }],
+  [TAG + 0.22, { tx: 1.0, ty: 0.05, sR: -0.2, oR: -0.6 }],                                                                                                   // holds it on him
+  [TAG + 0.55, { hL: -1.1, kL: 1.8, hR: -1.0, kR: 1.7, tx: 0.6, ty: -0.15, hd: -0.3, sL: -1.7, oL: 0.3, eL: -1.1, sR: -0.5, oR: -0.3 }],                      // comes up and shows the ball
+  [TAG + 1.0, { hL: -0.7, kL: 1.15, hR: -0.65, kR: 1.1, tx: 0.3, ty: -0.25, hd: -0.2, sL: -2.2, oL: 0.35, eL: -1.0, sR: -0.5 }]]);
 
 const _from = [];
 // the slide, blended in from the running stride. mir: left leg out instead of the right one
@@ -69,6 +75,7 @@ function poseSlide(R, p, t, phi) {
   const k = SLIDING(t - p.tR); poseKeys(R, k, p.mir);
   const m = p.mir ? -1 : 1, under = p.mir ? R.hip.R : R.hip.L;
   R.pelvis.rotation.x = k.px; under.rotation.y = m * k.fold; under.rotation.z = m * (k.wide + 0.3 * k.fold);     // the folded leg lies flat, its foot under the other knee
+  R.torso.rotation.z = -m * 0.12 * Math.min(k.fold, 1); R.grip.L = R.grip.R = k.grip;                                    // leans on the hip that is down
   bones.forEach((b, i) => b.quaternion.slerp(_from[i], 1 - w));
   R.pelvis.position.y = lerp(y0, k.y, w);
 }
@@ -179,6 +186,12 @@ function along(p, t) {                            // how far the runner has come
   const tau = t - p.tS; if (tau <= 0) return 0;
   return tau < p.ta ? p.v / (2 * p.ta) * tau * tau : p.v * (tau - p.ta / 2);
 }
+// where everybody is looking: the ball, wherever it is
+function eye(p, t) {
+  if (p.how === 'steal') { if (t < p.tPitch) return SPOT.P.clone().setY(1.6); if (t < p.tC) return HOME.clone().setY(0.9); }
+  else if (t < p.tField) return p.th.at.clone().setY(0.3);
+  return t < 0 ? p.th.at.clone().setY(1.6) : t < p.tB ? flight(p, t) : p.target;
+}
 function runner(p, t) {
   const R = fig.R, s = along(p, t), phi = (s - p.D + p.slideLen) / 2.1 * Math.PI, pos = p.rootR.clone().addScaledVector(p.d, s - p.D);
   if (p.kind === 'over' && t > p.tR) pos.addScaledVector(p.n, -0.48 * (1 - Math.exp(-(t - p.tR) / 0.12)));      // his foot slips off the corner and he slides on past the bag
@@ -188,8 +201,10 @@ function runner(p, t) {
   if (p.kind !== 'block') {                       // the heel is down on the bag (or the dirt beside the plate) exactly at tR
     const leg = g.leg(R, p.lead), h = p.kind === 'miss' ? 0 : BASE[p.base].h; leg.rest = ease((t - p.tR + 0.2) / 0.2);
     leg.restY = h * (p.kind === 'over' ? 1 - ease((t - p.tR) / 0.12) : 1) + 0.004;
-  }
-  poseSlide(R, p, t, phi); place(R, pos, heading(p.d));
+  } else { const leg = g.leg(R, p.lead); leg.rest = ease((t - p.tR + 0.2) / 0.2); leg.restY = 0.1; }      // stopped short: the foot is up against the catcher's shin
+  poseSlide(R, p, t, phi);
+  R.look = [p.front.clone().setY(0.1), 0.75 * ease((t - p.tSl) / 0.2) * (1 - ease((t - p.tR - 0.3) / 0.4))];              // eyes on the bag all the way in
+  place(R, pos, heading(p.d));
 }
 function taker(p, t) {
   const F = fig[p.take], s = t - p.tB, home = p.take === 'C' && p.base === 'home' ? V(0.2, 0, -0.9) : SPOT[p.take], t0 = Math.max(p.tStart + 0.25, p.how === 'force' ? p.tHit + 0.15 : p.tStart + 0.25), t1 = p.tB - 0.62;
@@ -200,7 +215,7 @@ function taker(p, t) {
     const hr = heading(p.ready0.clone().sub(home)); place(F, home.clone().lerp(p.ready0, ease(u)), hr + angDiff(hr, h1) * ease((u - 0.6) / 0.4)); return;
   }
   if (p.type === 'force') {
-    poseKeys(F, F1[p.clip](s)); g.ground(F);
+    poseKeys(F, F1[p.clip](s)); g.ground(F); F.look = [eye(p, t), 0.8 * (1 - ease((s - 0.15) / 0.4))];
     if (p.kind === 'drop' && s > 0) { const k = ease((s - 0.08) / 0.3); F.head.rotation.x += 0.6 * k; F.sh.L.rotation.x += 0.5 * k; }
     place(F, V(0, 0, 0), p.hT);
     const toe = flat(wpos(F.tip.R)); F.root.position.copy(p.pulled ? p.anchor0.clone().lerp(p.anchor1, ease((t - p.tP) / 0.1)) : p.anchor0).sub(toe); syncRb(F); return;
@@ -208,6 +223,7 @@ function taker(p, t) {
   poseKeys(F, LOWTAG(s)); g.ground(F);
   const turn = ease(s / TAG), twist = p.base === 'home' ? 0.6 : 0.8;
   F.torso.rotation.y += angDiff(p.h0, lerp(p.hCatch, p.hCatch + angDiff(p.hCatch, p.hTag), turn)) * twist;
+  F.look = s < 0.04 ? [eye(p, t), 0.9] : [p.tagPt, 0.9 * ease((s - 0.04) / 0.12) * (1 - ease((t - p.tK - 0.35) / 0.4))];   // the ball into the glove, then the foot he is tagging
   place(F, p.stand, p.h0);
   const tau = t - p.tK, w = ease((s - 0.1) / (p.tK - p.tB - 0.1)) * (1 - ease((tau - 0.55) / 0.4));
   if (w > 0) {                                    // down onto the shin, then it stays on him
@@ -258,7 +274,7 @@ function theBall(p, t) {
   return wpos(F.glove);
 }
 function update(p, t) {
-  for (const k of ['SS', '3B', '2B', 'F1B']) if (k !== p.who && k !== p.take) { const at = k === 'F1B' ? V(-18, 0, 21.5) : SPOT[k]; poseReady(fig[k], 0.8); place(fig[k], at, heading(HOME.clone().sub(at))); }
+  for (const k of ['SS', '3B', '2B', 'F1B']) if (k !== p.who && k !== p.take) { const at = k === 'F1B' ? V(-18, 0, 21.5) : SPOT[k]; poseReady(fig[k], 0.8 + 0.03 * Math.sin(t * 1.9 + at.x)); fig[k].look = [eye(p, t), 0.85]; place(fig[k], at, heading(HOME.clone().sub(at))); }
   if (p.who !== 'P') { poseStand(fig.P); if (p.how === 'steal') motion(fig.P, 'pitch', clipOf.pitch.key + t - p.tPitch); else poseReady(fig.P, 0.6); place(fig.P, SPOT.P, Math.PI); }
   if (p.who !== 'C' && p.take !== 'C') { poseCrouch(fig.C); place(fig.C, V(0, 0, -1.0), 0); }
   thrower(p, t); runner(p, t); taker(p, t);

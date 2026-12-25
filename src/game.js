@@ -105,7 +105,9 @@ function makePlayer(o) {
 }
 
 const RB_MAP = [ // rig bone, Rocketbox bone, limb child pair (for rest alignment)
-  ['pelvis', 'Bip01_Pelvis'], ['torso', 'Bip01_Spine'], ['head', 'Bip01_Head'],
+  // the trunk's bend is shared out over the three spine joints, the head's turn over neck and head; the collar bones are kept on the chest
+  ['pelvis', 'Bip01_Pelvis'], ['torso', 'Bip01_Spine', 0, 0, { from: 'pelvis', f: 0.3 }], ['torso', 'Bip01_Spine1', 0, 0, { from: 'pelvis', f: 0.65 }], ['torso', 'Bip01_Spine2'],
+  ['head', 'Bip01_Neck', 0, 0, { from: 'torso', f: 0.45 }], ['head', 'Bip01_Head'], ['torso', 'Bip01_L_Clavicle', 0, 0, { arm: 'L' }], ['torso', 'Bip01_R_Clavicle', 0, 0, { arm: 'R' }],
   ['sh_L', 'Bip01_L_UpperArm', 'el_L', 'Bip01_L_Forearm'], ['el_L', 'Bip01_L_Forearm', 'hand_L', 'Bip01_L_Hand'], ['hand_L', 'Bip01_L_Hand', 'el_L'],
   ['sh_R', 'Bip01_R_UpperArm', 'el_R', 'Bip01_R_Forearm'], ['el_R', 'Bip01_R_Forearm', 'hand_R', 'Bip01_R_Hand'], ['hand_R', 'Bip01_R_Hand', 'el_R'],
   ['hip_L', 'Bip01_L_Thigh', 'kn_L', 'Bip01_L_Calf'], ['kn_L', 'Bip01_L_Calf', 'toe_L', 'Bip01_L_Toe0'], ['toe_L', 'Bip01_L_Foot', 'kn_L'],
@@ -114,7 +116,7 @@ const RB_MAP = [ // rig bone, Rocketbox bone, limb child pair (for rest alignmen
 const rbBones = {}; RBT.traverse(o => { if (o.isBone) rbBones[o.name] = o; });
 const wq = o => o.getWorldQuaternion(new T.Quaternion()), wp = o => o.getWorldPosition(new T.Vector3());
 // game faces +z with the player's left at +x; check the template the same way and mirror the mapping if needed
-if (wp(rbBones.Bip01_L_Thigh).x * REST.hip_L.x < 0) for (const m of RB_MAP) for (let i = 0; i < 4; i++) if (m[i]) m[i] = m[i].replace(/_L(_|$)/, '_#$1').replace(/_R(_|$)/, '_L$1').replace(/_#/, '_R');
+if (wp(rbBones.Bip01_L_Thigh).x * REST.hip_L.x < 0) for (const m of RB_MAP) for (let i = 0; i < 4; i++) if (m[i] && (i || !m[4])) m[i] = m[i].replace(/_L(_|$)/, '_#$1').replace(/_R(_|$)/, '_L$1').replace(/_#/, '_R');
 const RB_SCALE = REST.hip_L.y / wp(rbBones.Bip01_L_Thigh).y; // same hip height (both stand with soles at y=0)
 // the rig's shin runs knee -> toe tip, so the Rocketbox shin is lined up knee -> toe as well
 const RB_C = {}, RB_REST = {};
@@ -148,6 +150,7 @@ function cloneRb() {
 }
 // scratch objects for the per-frame code below: nothing in there allocates
 const _q = new T.Quaternion(), _q2 = new T.Quaternion(), _rootQ = new T.Quaternion(), _rootInv = new T.Quaternion(), _dq = new T.Quaternion();
+const _sq = new T.Quaternion(), _ca = new T.Vector3(), _cu = new T.Vector3(), _cf = new T.Vector3(), _cc = new T.Vector3(), _lk = new T.Vector3(), _le = new T.Euler(0, 0, 0, 'YXZ');
 const _v = new T.Vector3(), _hip = new T.Vector3(), _w = new T.Vector3(), _dp = new T.Vector3(), _ds = new T.Vector3(), _inv = new T.Matrix4();
 // read a world transform whose matrixWorld is already up to date (wq/wp walk and rebuild the whole parent chain)
 const posOf = (o, v) => v.setFromMatrixPosition(o.matrixWorld);
@@ -159,17 +162,28 @@ function rbSteps(p, rb) {
   return RB_MAP.map(([ob, rbn]) => {
     const chain = [];
     for (let o = rb.bones[rbn].parent; o !== rb.scene && !mapped.has(o); o = o.parent) chain.unshift(o);
-    return { src: p.bone[ob], b: rb.bones[rbn], C: RB_C[rbn], R: RB_REST[rbn], chain, pelvis: rbn === 'Bip01_Pelvis' };
+    const o = RB_MAP.find(m => m[1] === rbn)[4] || {};
+    return { src: p.bone[ob], b: rb.bones[rbn], C: RB_C[rbn], R: RB_REST[rbn], chain, pelvis: rbn === 'Bip01_Pelvis', from: o.from && p.bone[o.from], f: o.f,
+      arm: o.arm && [p.bone['sh_' + o.arm], p.bone['el_' + o.arm], rb.bones[rbn].children.find(c => c.name.includes('UpperArm'))] };
   });
+}
+// the head turns to a point (the ball, mostly), as far as a neck goes; p.look = [point, weight], used up by the next sync
+function lookAt(p) {
+  const [at, w] = p.look; p.look = null; if (w <= 0) return;
+  const d = _lk.copy(at).sub(posOf(p.head, _v)).applyQuaternion(quatOf(p.torso, _sq).invert()).normalize();
+  _le.set(clamp(-Math.asin(clamp(d.y, -1, 1)), -0.7, 0.6), clamp(Math.atan2(d.x, d.z), -1.2, 1.2), 0);
+  p.head.quaternion.slerp(_q.setFromEuler(_le), w); p.head.updateMatrixWorld(true);
 }
 function syncRb(p) {
   const rb = p.rb; if (!rb) return;
   p.root.updateWorldMatrix(true, false); p.pelvis.updateMatrixWorld(true);   // the rig
   rb.scene.updateWorldMatrix(false, false);
   const rootQ = quatOf(p.root, _rootQ), rootInv = _rootInv.copy(rootQ).invert();
-  for (const { src, b, C, R, chain, pelvis } of rb.steps) {
+  if (p.look) lookAt(p);
+  for (const { src, b, C, R, chain, pelvis, from, f, arm } of rb.steps) {
     for (const o of chain) o.updateWorldMatrix(false, false);
-    const target = _q.copy(rootInv).multiply(quatOf(src, _q2))             // rig bone, in root space
+    quatOf(src, _q2); if (from) _q2.copy(quatOf(from, _sq).slerp(_q2, f));
+    const target = _q.copy(rootInv).multiply(_q2)                          // rig bone, in root space
       .multiply(C).multiply(R);                                           // aligned Rocketbox bone, root space
     b.quaternion.copy(quatOf(b.parent, _dq).invert().multiply(_q2.copy(rootQ).multiply(target)));
     if (pelvis) {                                                        // hips follow the rig's hips
@@ -177,6 +191,15 @@ function syncRb(p) {
       b.position.copy(_hip.applyMatrix4(_inv.copy(b.parent.matrixWorld).invert()));
     }
     b.updateWorldMatrix(false, false);
+    if (arm) {                                                           // the shoulder rides up and forward with a raised or reaching arm
+      const a = posOf(arm[1], _ca).sub(posOf(arm[0], _v)).normalize(), tq = quatOf(src, _sq), up = _cu.set(0, 1, 0).applyQuaternion(tq), fw = _cf.set(0, 0, 1).applyQuaternion(tq);
+      const c = _cc.copy(arm[2].position).transformDirection(b.matrixWorld), lift = clamp(a.dot(up) + 0.35, 0, 1.2) * 0.42, out = clamp(a.dot(fw), -0.4, 1) * 0.3;
+      turnBone(b, c, _v.copy(c).addScaledVector(up, lift).addScaledVector(fw, out));
+    }
+  }
+  for (const h of rb.hands) {                                            // fingers: open, loose or a fist, joint by joint
+    const g = p.grip[h.side], bend = lerp(0.1, 1.45, g), th = lerp(0.1, 0.55, g);
+    for (const j of h.joints) j.b.quaternion.copy(j.rest).multiply(_q.setFromAxisAngle(j.axis, j.thumb ? th : bend * j.k));
   }
   // keep the shoes on the ground: the lowest shoe point sits where the rig's lowest sole is
   const pel = rb.bones.Bip01_Pelvis;
@@ -252,7 +275,7 @@ function dressRb(p, o) {
     else n.material = matOf('helmet', () => new T.MeshPhysicalMaterial({ color: 0x101c42, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.06 }));
   });
   const add = (parent, src, m) => { const c = src.clone(); c.traverse(n => { if (n.isMesh) { n.material = m; n.castShadow = n.receiveShadow = true; } }); parent.add(c); return c; };
-  const H = B.Bip01_Head, HL = B[RB_MAP[5][1]], HR = B[RB_MAP[8][1]];
+  const H = B.Bip01_Head, HL = B[RB_MAP.find(m => m[0] === 'hand_L')[1]], HR = B[RB_MAP.find(m => m[0] === 'hand_R')[1]];
   rb.scene.updateMatrixWorld(true);
   // cap: modelled round this very head in the bind pose, which is the pose the clone is in now
   if (o.cap) {
@@ -271,7 +294,19 @@ function dressRb(p, o) {
       b.quaternion.copy(wq(b.parent).invert().multiply(q)); b.updateMatrixWorld(true);
     }
   };
-  curl(HL, side, o.bat ? 72 : o.glove ? 12 : 30, o.bat ? 28 : 12); curl(HR, side === 'L' ? 'R' : 'L', o.bat ? 72 : 30, o.bat ? 28 : 12);
+  // a hand with nothing in it moves every frame (p.grip: 0 open, 1 a fist); each joint turns about its own closing axis
+  rb.hands = []; p.grip = { L: 0.4, R: 0.4 };
+  const live = (hand, s, rig) => {
+    const at = k => B[`Bip01_${s}_Finger${k}`], fd = wp(at(2)).sub(wp(hand)).normalize(), across = wp(at(1)).sub(wp(at(4))).normalize();
+    const palm = new T.Vector3().crossVectors(fd, across); if (palm.dot(wp(at(0)).sub(wp(hand))) < 0) palm.negate();
+    const axis = new T.Vector3().crossVectors(fd, palm).normalize(), joints = [];
+    for (const [n, b] of Object.entries(B)) if (n.startsWith(`Bip01_${s}_Finger`) && !n.includes('Nub'))
+      joints.push({ b, rest: b.quaternion.clone(), axis: axis.clone().applyQuaternion(wq(b).invert()), thumb: n.includes('Finger0'), k: 1 + 0.08 * (+n[n.indexOf('Finger') + 6] - 2) });
+    rb.hands.push({ side: rig, joints });
+  };
+  const other = side === 'L' ? 'R' : 'L';
+  if (o.bat || o.glove) curl(HL, side, o.bat ? 72 : 12, o.bat ? 28 : 12); else live(HL, side, 'L');
+  if (o.bat) curl(HR, other, 72, 28); else live(HR, other, 'R');
   // glove: fingers along wrist -> middle knuckle, thumb side along little -> index knuckle. The scan is a closed shell, so the hand shrinks to fit inside
   const knuckle = k => wp(B[`Bip01_${side}_Finger${k}`]), hp = wp(HL);
   const fd = knuckle(2).sub(hp).normalize(), td = knuckle(1).sub(knuckle(4)); td.addScaledVector(fd, -td.dot(fd)).normalize();
@@ -309,6 +344,7 @@ function reset(p) {
   }
   p.torso.rotation.set(0, 0, 0); p.head.rotation.set(0, 0, 0); p.pelvis.rotation.set(0, 0, 0);
   for (const n of ['hand_L', 'hand_R', 'toe_L', 'toe_R']) p.bone[n].quaternion.identity();
+  if (p.grip) p.grip.L = p.grip.R = 0.4;
 }
 function ground(p) {
   const d = k => -HIP_Y + L1 * Math.cos(p.hip[k].rotation.x) + L2 * Math.cos(p.hip[k].rotation.x + p.kn[k].rotation.x);
@@ -359,7 +395,7 @@ function poseField(p) {
   ground(p);
 }
 // phi: stride phase, 2 pi a full cycle, a multiple of 2 pi when the left foot lands
-function poseRun(p, phi, amt = 1) { poseStand(p); motion(p, 'run', CLIP.run.key + phi / (2 * Math.PI) * CLIP.run.length, amt); }
+function poseRun(p, phi, amt = 1) { poseStand(p); p.grip.L = p.grip.R = lerp(0.4, 0.85, amt); motion(p, 'run', CLIP.run.key + phi / (2 * Math.PI) * CLIP.run.length, amt); }
 function poseStand(p) { reset(p); p.sh.L.rotation.x = p.sh.R.rotation.x = -0.1; ground(p); }
 // overhand throw, u in [0,1], release at u=0.8
 function poseThrow(p, u) {

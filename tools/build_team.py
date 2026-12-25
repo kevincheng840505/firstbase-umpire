@@ -185,9 +185,22 @@ def paint_upper(src, prs, kit, var):
     X = np.abs(M[..., 0]); s = X * 0.62 - M[..., 1] * 0.78; sl = cloth & (X > 0.22); hem = np.percentile(s[sl], 98.5) if sl.any() else 0; b = np.zeros((N, N)); d = hem - s; b[sl & (d > 0.012) & (d < 0.030)] = 1
     hole = nd.label(~cov)[0]; h = hole == hole[int(N * 0.48), N // 2]; dn = nd.distance_transform_edt(~h); b[cloth & (dn < N * 0.013) & (np.abs(cl - 0.5) < 0.09)] = 1
     b = nd.gaussian_filter(b, 0.8)[..., None]; out = out * (1 - b) + np.asarray(trim, float) * b * (1 + np.clip(q, -0.4, 0.4)[..., None] * 0.4)
+    # a button front: the placket with its stitched edge and buttons, piping down both sides of it (no numbers, no names)
+    x, y, z = M[..., 0], M[..., 1], M[..., 2]; body = cloth & (X < 0.2) & (z > 0.03); shade = (1 + np.clip(q, -0.4, 0.4) * 0.4)[..., None]; H = np.zeros((N, N))
+    plk = body & (X < 0.019); pipe = body & (X > 0.0235) & (X < 0.0305); edge = body & (np.abs(x - 0.0185) < 0.0016); by = np.arange(1.445, 0.96, -0.092); r = np.min([np.hypot(x, y - c) for c in by], 0); r[~body] = 9
+    btn = r < 0.0078; rim = btn & (r > 0.0058); holes = (np.min([np.hypot(np.abs(x) - 0.0022, y - c) for c in by], 0) < 0.0013) & body
+    soft = lambda m, s=0.7: nd.gaussian_filter(m.astype(float), s)[..., None]
+    out = out * (1 + 0.035 * soft(plk)); out = out * (1 - 0.3 * soft(edge))
+    if kit != 'ump': out = out * (1 - soft(pipe)) + np.asarray(trim, float) * soft(pipe) * shade
+    bc = np.asarray(col, float) * (0.9 if kit != 'ump' else 1.5); out = out * (1 - soft(btn)) + bc * soft(btn); out = out * (1 - 0.45 * soft(rim | holes, 0.5))
+    # an undershirt in the team colour comes out of the short sleeve and ends below the elbow
+    under = arm & (X < 0.5) if kit != 'ump' else np.zeros((N, N), bool); cuff = under & (X > 0.488)
+    H += 1.0 * plk + 0.7 * pipe + 2.2 * btn - 1.0 * (rim | holes) + 0.8 * (b[..., 0] > 0.5) + 0.5 * under + 0.5 * cuff
     # arms: patches of shirt colour on the skin are filled from the skin around them
     sat = (a.max(-1) - a.min(-1)) / (a.max(-1) + 1e-6); warm = (a[..., 0] > a[..., 2] * 1.18) & (sat > 0.2); good = arm & nd.binary_erosion(warm | ~arm, iterations=3) & warm; bad = arm & ~good; f = good.astype(float); fill = np.stack([nd.gaussian_filter(a[..., k] * f, 9) / (nd.gaussian_filter(f, 9) + 1e-4) for k in range(3)], -1); skin = np.where((bad & (row < 0.80))[..., None], fill, a)
-    out = np.where(arm[..., None], skin, out); return Image.fromarray(np.clip(spread(out, cov), 0, 255).astype(np.uint8))
+    sk = skin.mean(-1); sm = nd.gaussian_filter(np.where(arm, sk, 0), 6) / (nd.gaussian_filter(arm.astype(float), 6) + 1e-4); fold = np.clip((sk - sm) / (sm + 1), -0.3, 0.3)
+    und = np.asarray(trim, float) * (0.92 + 1.1 * fold - 0.25 * cuff)[..., None]
+    out = np.where(arm[..., None], np.where(under[..., None], und, skin), out); return Image.fromarray(np.clip(spread(out, cov), 0, 255).astype(np.uint8)), H
 def paint_lower(src, prs, kit):
     a = np.asarray(src, float); N = a.shape[0]; M, cov = positions(prs, N); _, col, trim = KITS[kit]; lum = a.mean(-1); y = M[..., 1]; X = np.abs(M[..., 0]); hands = cov & (X > 0.45); shoe = cov & ~hands & ((y < 0.085) | ((y < 0.16) & (lum < 60))); cloth = cov & ~shoe & ~hands
     med = np.median(lum[cloth]); q = np.clip((lum - med) / med, -0.5, 0.5); q[~cloth | (lum < 40)] = 0; q = nd.gaussian_filter(q, 3) / (nd.gaussian_filter(cloth.astype(float), 3) + 1e-6)
@@ -198,8 +211,33 @@ def paint_lower(src, prs, kit):
         s = leg & (yb == k)
         if s.sum() > 20: zc[s] = (M[..., 2][s].min() + M[..., 2][s].max()) / 2; xm[s] = np.percentile(X[s], 60)
     b = nd.gaussian_filter((leg & (np.abs(M[..., 2] - zc) < 0.006) & (X > xm)).astype(float), 0.8)[..., None] if kit != 'ump' else 0; out = out * (1 - b) + np.asarray(trim, float) * b
+    x, z = M[..., 0], M[..., 2]; front = z > zc; H = np.zeros((N, N)); soft = lambda m, s=0.7: nd.gaussian_filter(m.astype(float), s)[..., None]
+    # trousers: the fly's seam, two welted back pockets, a stitched hem at the shoe
+    seam = cloth & (X < 0.0035) & (y > 0.74); welt = cloth & ~front & (np.abs(y - 0.875) < 0.004) & (X > 0.045) & (X < 0.15); hemline = cloth & (np.abs(y - 0.105) < 0.004)
+    out = out * (1 - 0.28 * soft(seam | welt | hemline)); H -= 1.0 * (seam | welt | hemline)
+    # cleats: black uppers with a white flash and heel tab, white laces over a tongue, a pale midsole, metal studs under the sole
+    fx = np.zeros((N, N)); fz = np.clip(((z + 0.1) * 100).astype(int), 0, 39)
+    for s_ in (-1, 1):
+        for k in range(40):
+            m = shoe & (np.sign(x) == s_) & (fz == k)
+            if m.sum() > 5: fx[m] = np.median(X[m])
+    dx = X - fx; lum_s = np.clip(lum / 40, 0.5, 1.6)[..., None]; boot = np.asarray((24, 24, 27), float) * lum_s; white = np.asarray((228, 226, 220), float)
+    top = shoe & (y > 0.045) & (np.abs(dx) < 0.017) & (z > 0.035) & (z < 0.115); lace = top & ((z % 0.02) < 0.007); eyelet = shoe & (y > 0.04) & (np.abs(np.abs(dx) - 0.02) < 0.0035) & (z > 0.035) & (z < 0.115) & ((z % 0.02) < 0.007)
+    side = shoe & (np.abs(dx) > 0.022) & (y > 0.022) & (y < 0.075); flash = side & (np.abs((z - 0.0) - (y - 0.022) * 1.5) < 0.011) & (z > -0.03); tab = shoe & (z < -0.066) & (y > 0.035) & (y < 0.075) & (np.abs(dx) < 0.018)
+    mid = shoe & (y > 0.009) & (y < 0.021); outsole = shoe & (y <= 0.009); under_ = shoe & (y < 0.004)
+    studs = np.zeros((N, N), bool)
+    for sz, sx in ((0.165, 0.0), (0.125, 0.03), (0.125, -0.03), (0.075, 0.032), (0.075, -0.032), (-0.04, 0.024), (-0.04, -0.024), (-0.075, 0.0)): studs |= under_ & (np.hypot(z - sz, dx - sx) < 0.011)
+    sh = np.where(top[..., None], boot * 1.5, boot); sh = sh * (1 - soft(lace | eyelet | flash | tab)) + white * soft(lace | eyelet | flash | tab)
+    sh = np.where(mid[..., None], white * 0.94, sh); sh = np.where(outsole[..., None], np.asarray((38, 36, 36), float), sh); sh = np.where(studs[..., None], np.asarray((176, 178, 184), float), sh)
+    H += 1.5 * lace + 0.8 * eyelet + 0.5 * mid + 2.0 * studs + 0.4 * (flash | tab)
     out[:24, :24] = col                                                                              # the waistband's flat colour
-    out = np.where((shoe | hands)[..., None], a, out); ok = cov.copy(); ok[:24, :24] = True; return Image.fromarray(np.clip(spread(out, ok), 0, 255).astype(np.uint8))
+    out = np.where(shoe[..., None], sh, np.where(hands[..., None], a, out)); ok = cov.copy(); ok[:24, :24] = True; return Image.fromarray(np.clip(spread(out, ok), 0, 255).astype(np.uint8)), H
+
+
+def bump(im, H, k=2.2):
+    """raise the painted details in a normal map (height H, in the map's own texels)"""
+    n = np.asarray(im.convert('RGB'), float) / 127.5 - 1; s = n.shape[0] / H.shape[0]; h = nd.zoom(nd.gaussian_filter(H, 1.0 / max(s, 0.25)), s, order=1) if s != 1 else nd.gaussian_filter(H, 1.0)
+    n[..., 0] -= k * nd.sobel(h, 1) / 8; n[..., 1] -= k * nd.sobel(h, 0) / 8; n /= np.linalg.norm(n, axis=-1, keepdims=True); return Image.fromarray(np.clip((n + 1) * 127.5, 0, 255).astype(np.uint8))
 
 
 # ------------------------------------------------------------------------------------------------ writing
@@ -264,13 +302,14 @@ def main():
             rest[n['name']] = v.round(5).tolist()
     pocket = next(n for n in scan.j['nodes'] if n['name'] == 'pocket_scan')['translation']; write(os.path.join(MODELS, 'team.glb'), rb, items, dict(rest=rest, pocket=pocket)); print(rest)
     save = lambda im, n, q=84, s=None: (im.resize((s, s), Image.LANCZOS) if s else im).save(os.path.join(OUT_T, n + '.webp'), quality=q, method=6)
+    HT = {}
     for kit in KITS:
         for v in 'AB':
             if (kit, v) in (('away', 'A'), ('ump', 'B')): continue                               # nobody wears these
-            save(paint_upper(rb.image(f'upper{v}_{kit}'), raw[v], kit, v), f'upper{v}_{kit}')
-        save(paint_lower(rb.image('lower_' + kit), rawl, kit), 'lower_' + kit)
+            im, h = paint_upper(rb.image(f'upper{v}_{kit}'), raw[v], kit, v); save(im, f'upper{v}_{kit}'); HT.setdefault(f'upper{v}_n', h)
+        im, h = paint_lower(rb.image('lower_' + kit), rawl, kit); save(im, 'lower_' + kit); HT.setdefault('lower_n', h)
     for v in 'AB': save(rb.image('head' + v), 'head' + v, 88)
-    for n in ('lower_n', 'upperA_n', 'upperB_n', 'headA_n', 'headB_n'): save(rb.image(n), n, 80)
+    for n in ('lower_n', 'upperA_n', 'upperB_n', 'headA_n', 'headB_n'): save(bump(rb.image(n), HT[n]) if n in HT else rb.image(n), n, 80)
     save(cap_texture().convert('RGB'), 'cap', 80); # the scan's atlas is thousands of tiny islands on black: carry their colours outward, or the glove turns dark from a few metres away
     _, cov = positions(scan.prims('glove_scan'), 2048)
     for f, n, q in (('glove_scan.jpg', 'glove', 86), ('glove_scan_n.png', 'glove_n', 80)): save(Image.fromarray(spread(np.asarray(Image.open(scan_file(f)).convert('RGB')), nd.binary_erosion(cov))), n, q, 1024)
