@@ -171,7 +171,7 @@ def positions(prs, N):
             u = ((b[1] - c[1]) * (gx - c[0]) + (c[0] - b[0]) * (gy - c[1])) / de; v = ((c[1] - a[1]) * (gx - c[0]) + (a[0] - c[0]) * (gy - c[1])) / de; w = 1 - u - v; ok = (u > -0.04) & (v > -0.04) & (w > -0.04)
             M[y0:y1, x0:x1][ok] = (u[..., None] * X[t[0]] + v[..., None] * X[t[1]] + w[..., None] * X[t[2]])[ok]; cov[y0:y1, x0:x1] |= ok
     return M, cov
-KITS = {'home': ((236, 233, 224), (232, 229, 220), (168, 35, 42)), 'away': ((132, 138, 147), (130, 136, 145), (29, 47, 99)), 'ump': ((30, 34, 43), (84, 88, 95), (58, 64, 78))}
+KITS = {'home': ((244, 244, 241), (242, 242, 239), (26, 36, 82)), 'away': ((132, 138, 147), (130, 136, 145), (142, 30, 38)), 'ump': ((30, 34, 43), (84, 88, 95), (58, 64, 78))}
 
 
 def spread(a, ok):
@@ -180,19 +180,19 @@ def spread(a, ok):
 def paint_upper(src, prs, kit, var):
     a = np.asarray(src, float); N = a.shape[0]; M, cov = positions(prs, N); col, _, trim = KITS[kit]; row, cl = np.mgrid[0:N, 0:N] / N; limb = (cl < 0.31) | (cl > 0.69); fleshy = nd.uniform_filter(((a[..., 0] > a[..., 2] * 1.18) & (a[..., 0] > 70)).astype(float), 25) > 0.45; arm = cov & limb & ((row > 0.64) | ((row > 0.572) & fleshy)); cloth = cov & ~arm; lum = a.mean(-1)
     med = np.median(lum[cloth & (row < 0.8) & (cl > 0.38) & (cl < 0.62)]); q = (lum - med) / med; q[np.abs(q) > (0.5 if kit != 'ump' else 0.8)] = 0; w = nd.gaussian_filter(cloth.astype(float), 1.5) + 1e-6; q = nd.gaussian_filter(np.where(cloth, q, 0), 1.5) / w
-    out = np.asarray(col, float) * (1 + np.clip(q, -0.4, 0.4)[..., None] * 0.6)
+    out = np.asarray(col, float) * (1 + np.clip(q, -0.4, 0.4)[..., None] * 0.38)
     # trim: a band round each sleeve just above the hem, and the collar
-    X = np.abs(M[..., 0]); s = X * 0.62 - M[..., 1] * 0.78; sl = cloth & (X > 0.22); hem = np.percentile(s[sl], 98.5) if sl.any() else 0; b = np.zeros((N, N)); d = hem - s; b[sl & (d > 0.012) & (d < 0.030)] = 1
-    hole = nd.label(~cov)[0]; h = hole == hole[int(N * 0.48), N // 2]; dn = nd.distance_transform_edt(~h); b[cloth & (dn < N * 0.013) & (np.abs(cl - 0.5) < 0.09)] = 1
+    X = np.abs(M[..., 0]); s = X * 0.62 - M[..., 1] * 0.78; sl = cloth & (X > 0.22); hem = np.percentile(s[sl], 98.5) if sl.any() else 0; b = np.zeros((N, N)); d = hem - s; b[sl & (((d > 0.007) & (d < 0.012)) | ((d > 0.019) & (d < 0.024)))] = 1
+    hole = nd.label(~cov)[0]; h = hole == hole[int(N * 0.48), N // 2]; dn = nd.distance_transform_edt(~h); near = cloth & (np.abs(cl - 0.5) < 0.09); b[near & ((dn < N * 0.006) | ((dn > N * 0.015) & (dn < N * 0.0195)))] = 1
     b = nd.gaussian_filter(b, 0.8)[..., None]; out = out * (1 - b) + np.asarray(trim, float) * b * (1 + np.clip(q, -0.4, 0.4)[..., None] * 0.4)
     # a button front: the placket with its stitched edge and buttons, piping down both sides of it (no numbers, no names)
     x, y, z = M[..., 0], M[..., 1], M[..., 2]; body = cloth & (X < 0.2) & (z > 0.03); shade = (1 + np.clip(q, -0.4, 0.4) * 0.4)[..., None]; H = np.zeros((N, N))
-    plk = body & (X < 0.019); pipe = body & (X > 0.0235) & (X < 0.0305); edge = body & (np.abs(x - 0.0185) < 0.0016); by = np.arange(1.445, 0.96, -0.092); r = np.min([np.hypot(x, y - c) for c in by], 0); r[~body] = 9
-    btn = r < 0.0078; rim = btn & (r > 0.0058); holes = (np.min([np.hypot(np.abs(x) - 0.0022, y - c) for c in by], 0) < 0.0013) & body
+    plk = body & (X < 0.019); pipe = body & (X > 0.0245) & (X < 0.0285) & ~(near & (dn < N * 0.0195)); edge = body & (np.abs(x - 0.0185) < 0.0016); by = np.arange(1.445, 0.96, -0.092); r = np.min([np.hypot(x, y - c) for c in by], 0); r[~body] = 9
+    btn = r < 0.0058; rim = btn & (r > 0.0044); holes = (np.min([np.hypot(np.abs(x) - 0.0022, y - c) for c in by], 0) < 0.0013) & body
     soft = lambda m, s=0.7: nd.gaussian_filter(m.astype(float), s)[..., None]
     out = out * (1 + 0.035 * soft(plk)); out = out * (1 - 0.3 * soft(edge))
     if kit != 'ump': out = out * (1 - soft(pipe)) + np.asarray(trim, float) * soft(pipe) * shade
-    bc = np.asarray(col, float) * (0.9 if kit != 'ump' else 1.5); out = out * (1 - soft(btn)) + bc * soft(btn); out = out * (1 - 0.45 * soft(rim | holes, 0.5))
+    bc = np.asarray(col, float) * (0.98 if kit != 'ump' else 1.5); out = out * (1 - soft(btn)) + bc * soft(btn); out = out * (1 - 0.3 * soft(rim | holes, 0.5))
     # an undershirt in the team colour comes out of the short sleeve and ends below the elbow
     under = arm & (X < 0.5) if kit != 'ump' else np.zeros((N, N), bool); cuff = under & (X > 0.488)
     H += 1.0 * plk + 0.7 * pipe + 2.2 * btn - 1.0 * (rim | holes) + 0.8 * (b[..., 0] > 0.5) + 0.5 * under + 0.5 * cuff
@@ -210,7 +210,7 @@ def paint_lower(src, prs, kit):
     for k in range(61):
         s = leg & (yb == k)
         if s.sum() > 20: zc[s] = (M[..., 2][s].min() + M[..., 2][s].max()) / 2; xm[s] = np.percentile(X[s], 60)
-    b = nd.gaussian_filter((leg & (np.abs(M[..., 2] - zc) < 0.006) & (X > xm)).astype(float), 0.8)[..., None] if kit != 'ump' else 0; out = out * (1 - b) + np.asarray(trim, float) * b
+    b = nd.gaussian_filter((leg & (np.abs(M[..., 2] - zc) < 0.0035) & (X > xm)).astype(float), 0.8)[..., None] if kit != 'ump' else 0; out = out * (1 - b) + np.asarray(trim, float) * b
     x, z = M[..., 0], M[..., 2]; front = z > zc; H = np.zeros((N, N)); soft = lambda m, s=0.7: nd.gaussian_filter(m.astype(float), s)[..., None]
     # trousers: the fly's seam, two welted back pockets, a stitched hem at the shoe
     seam = cloth & (X < 0.0035) & (y > 0.74); welt = cloth & ~front & (np.abs(y - 0.875) < 0.004) & (X > 0.045) & (X < 0.15); hemline = cloth & (np.abs(y - 0.105) < 0.004)
@@ -227,9 +227,9 @@ def paint_lower(src, prs, kit):
     mid = shoe & (y > 0.009) & (y < 0.021); outsole = shoe & (y <= 0.009); under_ = shoe & (y < 0.004)
     studs = np.zeros((N, N), bool)
     for sz, sx in ((0.165, 0.0), (0.125, 0.03), (0.125, -0.03), (0.075, 0.032), (0.075, -0.032), (-0.04, 0.024), (-0.04, -0.024), (-0.075, 0.0)): studs |= under_ & (np.hypot(z - sz, dx - sx) < 0.011)
-    sh = np.where(top[..., None], boot * 1.5, boot); sh = sh * (1 - soft(lace | eyelet | flash | tab)) + white * soft(lace | eyelet | flash | tab)
+    sh = np.where(top[..., None], boot * 1.5, boot); sh = sh * (1 - 0.75 * soft(lace | eyelet)) + np.asarray((70, 70, 74), float) * 0.75 * soft(lace | eyelet)
     sh = np.where(mid[..., None], white * 0.94, sh); sh = np.where(outsole[..., None], np.asarray((38, 36, 36), float), sh); sh = np.where(studs[..., None], np.asarray((176, 178, 184), float), sh)
-    H += 1.5 * lace + 0.8 * eyelet + 0.5 * mid + 2.0 * studs + 0.4 * (flash | tab)
+    H += 1.5 * lace + 0.8 * eyelet + 0.5 * mid + 2.0 * studs 
     out[:24, :24] = col                                                                              # the waistband's flat colour
     out = np.where(shoe[..., None], sh, np.where(hands[..., None], a, out)); ok = cov.copy(); ok[:24, :24] = True; return Image.fromarray(np.clip(spread(out, ok), 0, 255).astype(np.uint8)), H
 

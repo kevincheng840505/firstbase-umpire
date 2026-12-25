@@ -272,7 +272,7 @@ function dressRb(p, o) {
     else if (mn === 'band') n.material = matOf('band_' + kit, () => new T.MeshStandardMaterial({ map: tex('lower_' + kit), roughness: 0.86, side: T.DoubleSide }));
     else if (mn.startsWith('rb_upper')) n.material = matOf(`upper${v}_${kit}`, () => kitMat(`upper${v}_${kit}`, `upper${v}_n`, 1.0));
     else if (mn.startsWith('rb_head')) n.material = headMat(v);
-    else n.material = matOf('helmet', () => new T.MeshPhysicalMaterial({ color: 0x101c42, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.06 }));
+    else n.material = matOf('helmet', () => new T.MeshPhysicalMaterial({ color: 0x7a1820, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.06 }));
   });
   const add = (parent, src, m) => { const c = src.clone(); c.traverse(n => { if (n.isMesh) { n.material = m; n.castShadow = n.receiveShadow = true; } }); parent.add(c); return c; };
   const H = B.Bip01_Head, HL = B[RB_MAP.find(m => m[0] === 'hand_L')[1]], HR = B[RB_MAP.find(m => m[0] === 'hand_R')[1]];
@@ -498,7 +498,7 @@ function gripBat(p) {
 }
 const wpos = o => { o.updateWorldMatrix(true, false); return new T.Vector3().setFromMatrixPosition(o.matrixWorld); };
 
-const HOMETEAM = { cap: 0xb0262e, glove: true };
+const HOMETEAM = { cap: 0x1a2452, glove: true };
 const fig = {
   F1B: makePlayer({ ...HOMETEAM, variant: 'A' }),
   SS: makePlayer({ ...HOMETEAM, variant: 'B' }),
