@@ -105,11 +105,12 @@ function make(base, i, trapsLeft = true, force, side) {
   const lead = p.mir ? 'L' : 'R';
   p.touch = p.front.clone().addScaledVector(n, kind === 'miss' ? -0.46 : kind === 'over' ? -0.14 : type === 'force' ? -0.13 : 0);
   if (base === 'home' && kind !== 'block') p.touch.addScaledVector(d, 0.1);           // the plate is flat: his heel comes down on it
+  else if (base !== 'home') p.touch.addScaledVector(d, 0.05);                             // a bag: just over its front edge
   if (kind === 'block') p.touch.addScaledVector(d, -0.62);                                // he gets no further than the catcher's shin
   p.vEnd = kind === 'over' ? 5.6 : 4.2; p.stop = kind === 'over' ? 0.38 : kind === 'miss' ? 0.2 : 0.035;
   const from = B.from.clone().addScaledVector(d, th.how === 'steal' ? 3.6 : th.how === 'force' ? 3.0 : 2.0);
   p.D = p.front.clone().sub(from).dot(d); p.slideLen = (p.v + p.vEnd) / 2 * SLIDE;
-  const R = fig.R; p.tR = 0;
+  const R = fig.R; p.tR = 0; g.freeFeet(R);
   poseSlide(R, p, 0, 0); place(R, V(0, 0, 0), heading(d));
   p.rootR = p.touch.clone().sub(flat(wpos(g.heel(R, lead)))); p.lead = lead;
 
@@ -128,16 +129,16 @@ function make(base, i, trapsLeft = true, force, side) {
     p.tStart = Math.min(-1.9, th.how === 'steal' ? p.tPitch - 1.0 : th.how === 'force' ? p.tHit - 0.7 : -2.3);
   };
   p.retime();
-  const dT = toThrow.clone(); for (let k = 0; k < 40 && dT.dot(d) < -0.05; k++) dT.addScaledVector(d, 0.05).normalize();   // never stretches back down the runner's path
+  const dT = toThrow.clone(); if (dT.dot(d) < 0.1) dT.copy(n).multiplyScalar(-Math.sqrt(0.99)).addScaledVector(d, 0.1);   // never stretches back down the runner's path
   if (type === 'force') {
     p.reachDir = dT; p.hT = heading(dT); p.clip = chance(0.3) ? 'low' : 'stretch';
-    p.anchor0 = B.bag.clone().addScaledVector(dT, 0.06).addScaledVector(d, 0.08); p.anchor1 = p.anchor0.clone().addScaledVector(dT, 0.52);
+    p.anchor0 = B.bag.clone().addScaledVector(dT, 0.06).addScaledVector(d, 0.08); p.anchor1 = p.anchor0.clone().addScaledVector(dT, 0.52).addScaledVector(d, 0.1);
     poseKeys(F, F1[p.clip](-2)); g.ground(F); place(F, V(0, 0, 0), p.hT); p.ready0 = p.anchor0.clone().sub(flat(wpos(F.tip.R)));
   } else {
     // where the runner's shin will be when the glove gets there
     runner(p, p.tK); p.tagPt = shin(p); if (kind === 'block') p.tagPt.y += 0.1;
     const along = p.tagPt.clone().sub(p.front).dot(d);
-    p.stand = p.front.clone().addScaledVector(d, clamp(along * 0.75, -0.8, 0.9)).addScaledVector(n, 0.72);
+    p.stand = p.front.clone().addScaledVector(d, clamp(along * 0.75, -0.8, 0.9)).addScaledVector(n, kind === 'over' ? 0.86 : 0.72);
     if (kind === 'block') p.stand = p.front.clone().addScaledVector(d, -0.22).addScaledVector(n, 0.12);
     p.hTag = heading(kind === 'block' ? d.clone().negate() : p.tagPt.clone().sub(p.stand)); p.hCatch = heading(unit(th.at.clone().sub(p.stand)));
     p.h0 = p.hTag + clamp(angDiff(p.hTag, p.hCatch) * 0.55, -0.9, 0.9);
@@ -181,9 +182,13 @@ function along(p, t) {                            // how far the runner has come
 function runner(p, t) {
   const R = fig.R, s = along(p, t), phi = (s - p.D + p.slideLen) / 2.1 * Math.PI, pos = p.rootR.clone().addScaledVector(p.d, s - p.D);
   if (p.kind === 'over' && t > p.tR) pos.addScaledVector(p.n, -0.48 * (1 - Math.exp(-(t - p.tR) / 0.12)));      // his foot slips off the corner and he slides on past the bag
-  R.bat.visible = false;
+  R.bat.visible = false; g.freeFeet(R);
   if (t <= p.tS) { poseReady(R, 0.9); place(R, pos, heading(p.d) + (p.how === 'field' ? 0 : 0.0)); return; }
   if (t < p.tSl) { poseRun(R, phi, clamp((t - p.tS) / 0.3 + 0.35, 0, 1)); place(R, pos, heading(p.d)); return; }
+  if (p.kind !== 'block') {                       // the heel is down on the bag (or the dirt beside the plate) exactly at tR
+    const leg = g.leg(R, p.lead), h = p.kind === 'miss' ? 0 : BASE[p.base].h; leg.rest = ease((t - p.tR + 0.2) / 0.2);
+    leg.restY = h * (p.kind === 'over' ? 1 - ease((t - p.tR) / 0.12) : 1) + 0.004;
+  }
   poseSlide(R, p, t, phi); place(R, pos, heading(p.d));
 }
 function taker(p, t) {

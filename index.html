@@ -6844,11 +6844,12 @@ function make(base, i, trapsLeft = true, force, side) {
   const lead = p.mir ? 'L' : 'R';
   p.touch = p.front.clone().addScaledVector(n, kind === 'miss' ? -0.46 : kind === 'over' ? -0.14 : type === 'force' ? -0.13 : 0);
   if (base === 'home' && kind !== 'block') p.touch.addScaledVector(d, 0.1);           // the plate is flat: his heel comes down on it
+  else if (base !== 'home') p.touch.addScaledVector(d, 0.05);                             // a bag: just over its front edge
   if (kind === 'block') p.touch.addScaledVector(d, -0.62);                                // he gets no further than the catcher's shin
   p.vEnd = kind === 'over' ? 5.6 : 4.2; p.stop = kind === 'over' ? 0.38 : kind === 'miss' ? 0.2 : 0.035;
   const from = B.from.clone().addScaledVector(d, th.how === 'steal' ? 3.6 : th.how === 'force' ? 3.0 : 2.0);
   p.D = p.front.clone().sub(from).dot(d); p.slideLen = (p.v + p.vEnd) / 2 * SLIDE;
-  const R = fig.R; p.tR = 0;
+  const R = fig.R; p.tR = 0; g.freeFeet(R);
   poseSlide(R, p, 0, 0); place(R, V(0, 0, 0), heading(d));
   p.rootR = p.touch.clone().sub(flat(wpos(g.heel(R, lead)))); p.lead = lead;
 
@@ -6867,16 +6868,16 @@ function make(base, i, trapsLeft = true, force, side) {
     p.tStart = Math.min(-1.9, th.how === 'steal' ? p.tPitch - 1.0 : th.how === 'force' ? p.tHit - 0.7 : -2.3);
   };
   p.retime();
-  const dT = toThrow.clone(); for (let k = 0; k < 40 && dT.dot(d) < -0.05; k++) dT.addScaledVector(d, 0.05).normalize();   // never stretches back down the runner's path
+  const dT = toThrow.clone(); if (dT.dot(d) < 0.1) dT.copy(n).multiplyScalar(-Math.sqrt(0.99)).addScaledVector(d, 0.1);   // never stretches back down the runner's path
   if (type === 'force') {
     p.reachDir = dT; p.hT = heading(dT); p.clip = chance(0.3) ? 'low' : 'stretch';
-    p.anchor0 = B.bag.clone().addScaledVector(dT, 0.06).addScaledVector(d, 0.08); p.anchor1 = p.anchor0.clone().addScaledVector(dT, 0.52);
+    p.anchor0 = B.bag.clone().addScaledVector(dT, 0.06).addScaledVector(d, 0.08); p.anchor1 = p.anchor0.clone().addScaledVector(dT, 0.52).addScaledVector(d, 0.1);
     poseKeys(F, F1[p.clip](-2)); g.ground(F); place(F, V(0, 0, 0), p.hT); p.ready0 = p.anchor0.clone().sub(flat(wpos(F.tip.R)));
   } else {
     // where the runner's shin will be when the glove gets there
     runner(p, p.tK); p.tagPt = shin(p); if (kind === 'block') p.tagPt.y += 0.1;
     const along = p.tagPt.clone().sub(p.front).dot(d);
-    p.stand = p.front.clone().addScaledVector(d, clamp(along * 0.75, -0.8, 0.9)).addScaledVector(n, 0.72);
+    p.stand = p.front.clone().addScaledVector(d, clamp(along * 0.75, -0.8, 0.9)).addScaledVector(n, kind === 'over' ? 0.86 : 0.72);
     if (kind === 'block') p.stand = p.front.clone().addScaledVector(d, -0.22).addScaledVector(n, 0.12);
     p.hTag = heading(kind === 'block' ? d.clone().negate() : p.tagPt.clone().sub(p.stand)); p.hCatch = heading(unit(th.at.clone().sub(p.stand)));
     p.h0 = p.hTag + clamp(angDiff(p.hTag, p.hCatch) * 0.55, -0.9, 0.9);
@@ -6920,9 +6921,13 @@ function along(p, t) {                            // how far the runner has come
 function runner(p, t) {
   const R = fig.R, s = along(p, t), phi = (s - p.D + p.slideLen) / 2.1 * Math.PI, pos = p.rootR.clone().addScaledVector(p.d, s - p.D);
   if (p.kind === 'over' && t > p.tR) pos.addScaledVector(p.n, -0.48 * (1 - Math.exp(-(t - p.tR) / 0.12)));      // his foot slips off the corner and he slides on past the bag
-  R.bat.visible = false;
+  R.bat.visible = false; g.freeFeet(R);
   if (t <= p.tS) { poseReady(R, 0.9); place(R, pos, heading(p.d) + (p.how === 'field' ? 0 : 0.0)); return; }
   if (t < p.tSl) { poseRun(R, phi, clamp((t - p.tS) / 0.3 + 0.35, 0, 1)); place(R, pos, heading(p.d)); return; }
+  if (p.kind !== 'block') {                       // the heel is down on the bag (or the dirt beside the plate) exactly at tR
+    const leg = g.leg(R, p.lead), h = p.kind === 'miss' ? 0 : BASE[p.base].h; leg.rest = ease((t - p.tR + 0.2) / 0.2);
+    leg.restY = h * (p.kind === 'over' ? 1 - ease((t - p.tR) / 0.12) : 1) + 0.004;
+  }
   poseSlide(R, p, t, phi); place(R, pos, heading(p.d));
 }
 function taker(p, t) {
@@ -7264,6 +7269,7 @@ function turnBone(b, from, to) {               // rotate bone b about its own jo
 }
 const _T0 = new T.Vector3(), _H0 = new T.Vector3(), _fv = new T.Vector3(), _Hp = new T.Vector3(), _K = new T.Vector3(), _A = new T.Vector3(), _A1 = new T.Vector3(),
   _d = new T.Vector3(), _e = new T.Vector3(), _K1 = new T.Vector3(), _footQ = new T.Quaternion();
+const freeFeet = f => { if (f.rbLeg) { f.rbLeg.L.plant = false; f.rbLeg.L.rest = f.rbLeg.R.rest = 0; } };
 function footOnFloor(g) {                       // the leg's world matrices are up to date here, and turnBone keeps them so
   const T0 = posOf(g.toe, _T0), H0 = posOf(g.heel, _H0);
   // a toe pointed down through the floor tips up about the ankle until it rests on it (never higher than flat);
@@ -7274,8 +7280,9 @@ function footOnFloor(g) {                       // the leg's world matrices are 
     turnBone(g.foot, v, _A.set(v.x * k, y1, v.z * k));
     posOf(g.toe, T0); posOf(g.heel, H0);
   }
-  const dy = Math.max(floorAt(T0) - T0.y, floorAt(H0) - H0.y);
-  if (dy <= 0 && !(g.plant && dy > -0.2)) return;      // a planted foot is also let down onto the floor
+  let dy = Math.max(floorAt(T0) - T0.y, floorAt(H0) - H0.y);
+  if (g.rest > 0) dy = Math.max(dy, (g.restY - H0.y) * g.rest);      // a sliding heel comes down to a given height, toes up
+  else if (dy <= 0 && !(g.plant && dy > -0.2)) return;               // a planted foot is also let down onto the floor
   const footQ = quatOf(g.foot, _footQ);
   // two-bone IK: raise the ankle by dy, the knee stays in the leg's own bending plane
   const Hp = posOf(g.thigh, _Hp), K = posOf(g.calf, _K), A = posOf(g.foot, _A), A1 = _A1.copy(A); A1.y += dy;
@@ -7596,7 +7603,7 @@ const TRICKS = [['drop', 2], ['jump', 3], ['tag', 4], ['pulled', 4]];   // and t
 const gap = diff => rand(lerp(0.07, MIN_GAP, diff), lerp(0.2, 0.08, diff));
 function makePlay(i, pulledLeft, force, side) {      // force: the kind of play; side: 1 the ball first, -1 the foot first
   const diff = i / 9;
-  setFloor(BAG, 0.19, BAG_H); parked = false; for (const f of Object.values(fig)) { f.root.visible = true; if (f.rbLeg) f.rbLeg.L.plant = false; }
+  setFloor(BAG, 0.19, BAG_H); parked = false; for (const f of Object.values(fig)) { f.root.visible = true; freeFeet(f); }
   let mag = gap(diff), sign = rng() < 0.5 ? 1 : -1;
   // situations: a clean catch, the foot pulled off the bag, a dropped ball, a leap for a high throw, a swipe tag
   const may = TRICKS.filter(([k, from]) => i >= from && (k !== 'pulled' || pulledLeft));
@@ -7963,8 +7970,8 @@ function titleCam(dt) {
 const bases = window.__buildBases({
   V, clamp, lerp, ease, rand, pick, chance: k => rng() < k, heading, flat, angDiff, fig, track, SET, F1, poseKeys, poseRun, poseReady, poseStand, poseField, poseThrow, poseCrouch, motion, clipOf: CLIP,
   place, syncRb, reset, ground, wpos, turnBone, ball, ghosts, dust, SPOT, HOME, B1, B2, B3, G, BALL_R, HIT_PT, cam, camA, camB, setFov, setFloor, grounder, gap,
-  armOf: p => ({ upper: p.rb.bones[RB_MAP[3][1]], fore: p.rb.bones[RB_MAP[4][1]] }), leg: (p, s) => p.rbLeg[s], heel: (p, s) => p.rbSole[s === 'L' ? 2 : 3],
-  show: p => { play = p; if (!parked) { parked = true; parkExtras(); } fig.U.root.visible = p.base !== 'home'; for (const f of Object.values(fig)) if (f.rbLeg) f.rbLeg.L.plant = false; },
+  armOf: p => ({ upper: p.rb.bones[RB_MAP[3][1]], fore: p.rb.bones[RB_MAP[4][1]] }), leg: (p, s) => p.rbLeg[s], freeFeet: f => freeFeet(f), heel: (p, s) => p.rbSole[s === 'L' ? 2 : 3],
+  show: p => { play = p; if (!parked) { parked = true; parkExtras(); } fig.U.root.visible = p.base !== 'home'; for (const f of Object.values(fig)) freeFeet(f); },
 });
 const NAMES = { '1b': '一壘', '2b': '二壘', '3b': '三壘', home: '本壘', mix: '混合' };
 const KINDS = { '1b': [['normal', '一般'], ['pulled', '腳離壘'], ['drop', '漏接'], ['jump', '跳接'], ['tag', '觸殺']], ...bases.KINDS, mix: [] };
@@ -8530,7 +8537,7 @@ let lost = null;
 $('btnLost').onclick = () => location.reload();
 
 // test hook (used by automated checks)
-window.__fbu = { info: () => renderer.info, get quality() { return quality; }, liveCam: t => liveCam(t), project: v => { cam.updateMatrixWorld(); return v.clone().project(cam); }, debugCam: v => { debugCam = v; }, debugT: v => { debugT = v; }, update: t => update(t), makePlay: (i, pl, k, side) => makePlay(i, pl, k, side), newPlay, setBase, analyse, startDaily, goHome, seeded, get free() { return free(); }, drill, shareText, fig: () => fig, get ball() { return ball; }, get state() { return state; }, get play() { return play; }, get simT() { return simT; }, decide, nextPlay, startGame, get results() { return results; } };
+window.__fbu = { info: () => renderer.info, get quality() { return quality; }, liveCam: t => liveCam(t), project: v => { cam.updateMatrixWorld(); return v.clone().project(cam); }, debugCam: v => { debugCam = v; }, debugT: v => { debugT = v; }, update: t => update(t), makePlay: (i, pl, k, side) => makePlay(i, pl, k, side), newPlay, setBase, bagHeight: b => bases.BASE[b].h, analyse, startDaily, goHome, seeded, get free() { return free(); }, drill, shareText, fig: () => fig, get ball() { return ball; }, get state() { return state; }, get play() { return play; }, get simT() { return simT; }, decide, nextPlay, startGame, get results() { return results; } };
 
 resize();
 refreshStats();
