@@ -142,7 +142,7 @@
   var $ = function (id) { return document.getElementById(id); };
   function breathe() { return new Promise(function (ok) { setTimeout(ok, 0); }); }
   try {
-    var GLB = window.__GLB, names = Object.keys(GLB), loader = new THREE.GLTFLoader(), models = {}, done = 0;
+    var GLB = window.__GLB, names = Object.keys(GLB), loader = new THREE.GLTFLoader(), models = { team_tex: {}, motions: window.__MOTIONS }, done = 0;
     var total = names.reduce(function (n, k) { return n + GLB[k].length; }, 0);
     var decode = async function (b64) {
       var SLICE = 1 << 18;                       // base64 characters, a multiple of 4
@@ -159,7 +159,8 @@
       return out.buffer;
     };
     var images = Object.keys(window.__IMG).map(function (k) {
-      var im = new Image(); im.src = window.__IMG[k]; models[k] = im;
+      var im = new Image(); im.src = window.__IMG[k];
+      if (k.indexOf('team/') === 0) models.team_tex[k.slice(5)] = im; else models[k] = im;
       var ready = im.decode(); ready.catch(function () {}); return ready;   // awaited (and reported) below
     });
     for (var k of names) {

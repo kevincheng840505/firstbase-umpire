@@ -47,13 +47,13 @@ const people = [], lamps = [];
   scene.environmentIntensity = 0.62;
   pm.dispose();
 }
-const B1 = V(-19.4, 0, 19.4);
 const sun = new T.DirectionalLight(0xfff4e2, 2.5);          // the bank above the third-base stands: the one light that casts shadows
-sun.position.copy(B1).add(V(34, 44, -26));
-sun.target.position.copy(B1);
+const MID = V(-7, 0, 22);                                      // the shadow map covers the infield
+sun.position.copy(MID).add(V(34, 44, -26));
+sun.target.position.copy(MID);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -27, right: 27, top: 27, bottom: -27, near: 5, far: 130 });
+Object.assign(sun.shadow.camera, { left: -31, right: 31, top: 27, bottom: -27, near: 5, far: 130 });
 sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02; sun.shadow.radius = 2.5;
 scene.add(sun, sun.target);
 for (const [x, y, z, k] of [[-46, 40, -6, 0.75], [-30, 42, 90, 0.7], [58, 44, 66, 0.55]]) {
