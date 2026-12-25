@@ -2,7 +2,7 @@
 """The players as the browser game loads them: assets/models/team.glb + assets/textures/team/*.webp.
 
 In:  players_rb.glb (Rocketbox bodies, MIT; helmet by Microsoft, CC BY 4.0), players.glb (bat, ball, the pose rig's joints),
-     glove_scan.glb + its two textures ("Baseball Glove" by Lead Black Tech, CC BY 4.0; Git LFS files of the Unity project).
+     glove_scan.glb + its two textures ("Baseball Glove" by Lead Black Tech, CC BY 4.0), from assets/glove.
 Does what the raw models lack:
   - jersey tucked into a plain waistband, so no gap opens at the waist when a player bends
   - long hair drawn in to the skull, so that caps and helmets cover it; a six-panel cap fitted to each head
@@ -23,8 +23,8 @@ from PIL import Image, ImageDraw, ImageFilter
 from scipy import ndimage as nd
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); MODELS = os.path.join(ROOT, 'assets', 'models'); OUT_T = os.path.join(ROOT, 'assets', 'textures', 'team'); os.makedirs(OUT_T, exist_ok=True)
-SCAN = sys.argv[1:2] or [os.path.join(ROOT, 'unity', 'Assets', d) for d in ('Models', 'Textures')]
-def scan_file(n): return next(p for p in (os.path.join(d, n) for d in SCAN) if os.path.exists(p))
+SCAN = os.path.join(ROOT, 'assets', 'glove')
+def scan_file(n): return os.path.join(SCAN, n)
 CT = {5121: np.uint8, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}; TN = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4, 'MAT4': 16}
 
 

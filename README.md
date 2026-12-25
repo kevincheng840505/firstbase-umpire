@@ -7,8 +7,6 @@
 
 線上版：https://kevincheng840505.github.io/firstbase-umpire/ （電腦橫式、手機直式與橫式都能玩）。也可以直接用瀏覽器打開 repo 裡的 `index.html`（單一檔案、離線可用）。
 
-先前的 Unity 版留在 https://kevincheng840505.github.io/firstbase-umpire/play/ ，不再更新。
-
 - 每局 10 球，越後面差距越小（最後幾球只差幾十毫秒）。
 - 球比腳先到 → OUT；腳先到 → SAFE。
 - 聽聲音：「啪」是球進手套，「咚」是腳踩壘包。
@@ -30,10 +28,10 @@ src/park.js            球場：場地著色器、看台、觀眾、燈光、夜
 src/game.js            球員、動作、每球的時間軸、鏡頭、音效、計分
 assets/models/         ballpark.glb、seats.bytes（看台與座位）、team.glb（球員與裝備）、motions.json（動作捕捉）
 assets/textures/       看台、觀眾、草皮、紅土；team/ 是球衣、臉、手套
+assets/glove/          掃描手套原檔；assets/motion/ 是動作捕捉原檔
 assets/fonts/          Barlow Condensed、Noto Sans TC（只含用到的字）
 vendor/                three.js r170 與 GLTFLoader（MIT）
 tools/build.py         打包成單一 index.html
-unity/                 先前的 Unity 版
 ```
 
 只改 `src/` 時，執行 `python3 tools/build.py` 重新產生 `index.html` 即可。
@@ -44,8 +42,8 @@ unity/                 先前的 Unity 版
 python tools/blender/build_stadium.py   球場：看台、休息區、記分板、燈塔、天際線，一張貼圖、一次繪製，燈光預先用 Cycles 烘焙
 python tools/blender/build_crowd.py     觀眾：16 個人 × 4 種姿勢，由 assets/mh_web 的 MakeHuman（CC0）素材算圖
 python tools/blender/bake_ground.py     草皮（真的一根一根的草算圖）與紅土貼圖
-python tools/build_team.py              球員：上衣紮進褲腰、合頭的六片帽、重新上色的球衣、掃描手套（手套原檔在 Git LFS）
-python3 tools/pack_motions.py           從 Unity 專案的 Motions.asset 轉出動作捕捉資料
+python tools/build_team.py              球員：上衣紮進褲腰、合頭的六片帽、重新上色的球衣、掃描手套
+python3 tools/pack_motions.py           從 assets/motion/Motions.asset 轉出動作捕捉資料
 python3 tools/get_fonts.py              新增中文字後重抓字型
 ```
 
